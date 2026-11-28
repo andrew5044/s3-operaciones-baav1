@@ -882,7 +882,7 @@
       document.getElementById("simSelAvion").value = avion ? avion.id : "";
       document.getElementById("simETD").value = m.etd || "08:00";
       document.getElementById("simPax").value = m.pax || 0;
-      document.getElementById("simCarga").value = m.carga || "";
+      document.getElementById("simCarga").value = m.carga || "200 lbs";
       document.getElementById("simObsMision").value = m.obs || "";
       document.getElementById("simInputRuta").value = (m.rutaStr || "").replace(/➔/g, " ");
       cambiarVista("simulador");
@@ -904,7 +904,7 @@
       textoOrdenEditadoManualmente = false;
       misionActualTemp = null;
       document.getElementById("simInputRuta").value = "";
-      document.getElementById("simCarga").value = "";
+      document.getElementById("simCarga").value = "200 lbs";
       document.getElementById("simObsMision").value = "";
       document.getElementById("simResultado").style.display = "none";
       document.getElementById("simUnidad").value = "";
