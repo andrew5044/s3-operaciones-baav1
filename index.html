@@ -102,6 +102,8 @@
             <option value="BRIAV32">BRIAV32</option>
             <option value="BRIAV25">BRIAV25</option>
             <option value="BIGAM">BIGAM</option>
+            <option value="BETRA">BETRA</option>
+            <option value="COGFM">COGFM</option>
           </select>
         </div>
         <div>
@@ -114,6 +116,7 @@
             <option value="R-RA">R-RA</option>
             <option value="MA-OCI-E">MA-OCI-E</option>
             <option value="MA-OCI-M">MA-OCI-M</option>
+            <option value="MA-OCI-I">MA-OCI-I</option>
           </select>
         </div>
         <div>
@@ -139,7 +142,7 @@
         <div style="display:flex; flex-direction:column; gap:10px;">
           <div>
             <label style="font-size:11px; color:#94a3b8; font-weight:700; text-transform:uppercase;">4. Carga Transportada</label>
-            <input type="text" id="simCarga" placeholder="Ej: 150 kg repuestos, valijas, etc." oninput="calcularSimulacionRapida()" style="width:100%; box-sizing:border-box; background:#0f172a; border:1px solid #334155; color:#f8fafc; padding:10px; border-radius:8px; font-size:12px; margin-top:4px;">
+            <input type="text" id="simCarga" value="200 lbs" placeholder="Ej: 150 kg repuestos, valijas, etc." oninput="calcularSimulacionRapida()" style="width:100%; box-sizing:border-box; background:#0f172a; border:1px solid #334155; color:#f8fafc; padding:10px; border-radius:8px; font-size:12px; margin-top:4px;">
           </div>
           <div>
             <label style="font-size:11px; color:#94a3b8; font-weight:700; text-transform:uppercase;">5. Observaciones / Motivo de Vuelo</label>
@@ -721,7 +724,8 @@
       "MA-OCI": ["Transporte de personal y material (Sistema C-UAS)","Transporte de personal (Transporte de féretros)","Movimiento de aeronave por término de requerimiento"].concat(catalogoAltosMandosS3.map(function(persona) { return "Transporte del señor " + persona; }), ["Transporte de personal y material","Transporte de personal"]),
       "MA-OCI-E": ["Entrenamiento recurrente","Entrenamiento continuado","Entrenamiento continuado 01 P. (Lanzamiento de paracaidistas - Línea Estática)","Entrenamiento de misión","Evaluación de pericia","Entrenamiento de repaso","Recobro de autonomía"],
       "R-RA": ["Vuelo de reconocimiento de área"],
-      "MA-OCI-M": ["Vuelo de prueba limitado","Vuelo de prueba","Vuelo de comprobación"]
+      "MA-OCI-M": ["Vuelo de prueba limitado","Vuelo de prueba","Vuelo de comprobación"],
+      "MA-OCI-I": ["vuelo de calificación 01 P"]
     };
     function normalizarTextoBusquedaS3(texto) {
       return (texto || "").toString().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
@@ -878,7 +882,7 @@
       document.getElementById("simSelAvion").value = avion ? avion.id : "";
       document.getElementById("simETD").value = m.etd || "08:00";
       document.getElementById("simPax").value = m.pax || 0;
-      document.getElementById("simCarga").value = m.carga || "";
+      document.getElementById("simCarga").value = m.carga || "200 lbs";
       document.getElementById("simObsMision").value = m.obs || "";
       document.getElementById("simInputRuta").value = (m.rutaStr || "").replace(/➔/g, " ");
       cambiarVista("simulador");
@@ -900,7 +904,7 @@
       textoOrdenEditadoManualmente = false;
       misionActualTemp = null;
       document.getElementById("simInputRuta").value = "";
-      document.getElementById("simCarga").value = "";
+      document.getElementById("simCarga").value = "200 lbs";
       document.getElementById("simObsMision").value = "";
       document.getElementById("simResultado").style.display = "none";
       document.getElementById("simUnidad").value = "";
