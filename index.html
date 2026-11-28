@@ -102,6 +102,8 @@
             <option value="BRIAV32">BRIAV32</option>
             <option value="BRIAV25">BRIAV25</option>
             <option value="BIGAM">BIGAM</option>
+            <option value="BETRA">BETRA</option>
+            <option value="COGFM">COGFM</option>
           </select>
         </div>
         <div>
@@ -114,6 +116,7 @@
             <option value="R-RA">R-RA</option>
             <option value="MA-OCI-E">MA-OCI-E</option>
             <option value="MA-OCI-M">MA-OCI-M</option>
+            <option value="MA-OCI-I">MA-OCI-I</option>
           </select>
         </div>
         <div>
@@ -139,7 +142,7 @@
         <div style="display:flex; flex-direction:column; gap:10px;">
           <div>
             <label style="font-size:11px; color:#94a3b8; font-weight:700; text-transform:uppercase;">4. Carga Transportada</label>
-            <input type="text" id="simCarga" placeholder="Ej: 150 kg repuestos, valijas, etc." oninput="calcularSimulacionRapida()" style="width:100%; box-sizing:border-box; background:#0f172a; border:1px solid #334155; color:#f8fafc; padding:10px; border-radius:8px; font-size:12px; margin-top:4px;">
+            <input type="text" id="simCarga" value="200 lbs" placeholder="Ej: 150 kg repuestos, valijas, etc." oninput="calcularSimulacionRapida()" style="width:100%; box-sizing:border-box; background:#0f172a; border:1px solid #334155; color:#f8fafc; padding:10px; border-radius:8px; font-size:12px; margin-top:4px;">
           </div>
           <div>
             <label style="font-size:11px; color:#94a3b8; font-weight:700; text-transform:uppercase;">5. Observaciones / Motivo de Vuelo</label>
@@ -713,7 +716,49 @@
       "CR. Farid Felipe Fonseca Bahamón, Comandante de la Vigésima Segunda Brigada de Selva",
       "CR. Manuel Enrique Zafra Mejía, Comandante de la Vigésima Séptima Brigada",
       "CR. Carlos Arturo Hincapié Medina, Comandante de la Fuerza de Tarea Hércules",
-      "CR. Geovanni Andrés Cortés Molina, Comandante de la Fuerza de Tarea Vulcano"
+      "CR. Geovanni Andrés Cortés Molina, Comandante de la Fuerza de Tarea Vulcano",
+      "BG. Edilberto Cortés Moncada, Jefe de Estado Mayor de Operaciones",
+      "BG. Carlos Alberto Padilla Cepeda, Comisión al exterior",
+      "BG. Eduardo Alberto Arias Rojas, Jefe de la Jefatura Estado Mayor Generador de Fuerza",
+      "BG. William Fernando Caicedo Benavides, Comandante de la Octava División",
+      "BG. Carlos Eduardo Caycedo Bocanegra, Comandante de la Séptima División",
+      "BG. Javier Humberto Cómbita Guzmán, Comandante de la Segunda Brigada",
+      "BG. William Roberto Medina Díaz, Jefe del Departamento de Inteligencia y Contrainteligencia",
+      "CR. Manuel Enrique Zafra Mejía, Comandante de la Vigésima Séptima Brigada",
+      "CR. Jairo Antonio Castillo Colorado, Comandante de la Novena Brigada",
+      "CR. Johny Hernando Bautista Beltrán, Jefe del Departamento de Planeación",
+      "CR. Alex Guillermo Tarazona Zambrano, Comandante del Centro Nacional de Entrenamiento",
+      "CR. Juan Gabriel Giraldo Castañeda, Comandante de la Décima Tercera Brigada",
+      "CR. Jorge Adrián Guerra Rivas, Jefe de la Jefatura de Estado Mayor de Inteligencia",
+      "CR. Carlos Andrés Rodríguez Martínez, Jefe de Estado Mayor División de Aviación Asalto Aéreo",
+      "CR. Wilson Miguel Zarabanda Fuentes, Comandante de la Cuarta Brigada",
+      "CR. Carlos Arturo Hincapié Medina, Comandante de la Fuerza de Tarea Hércules",
+      "CR. Douglas Saavedra Hernández, Comandante de la Décima Octava Brigada",
+      "CR. Juan Fernando Carmona Cardona, Comandante del Comando de Ingenieros",
+      "CR. Carlos Eduardo Luque Ochoa, Director de la Escuela Militar de Cadetes General José María Córdova",
+      "CR. Geovanni Andrés Cortés Molina, Comandante de la Fuerza de Tarea Vulcano",
+      "CR. Farid Felipe Fonseca Bahamón, Comandante de la Vigésima Segunda Brigada de Selva",
+      "BG. Edilberto Cortés Moncada, Jefe de Estado Mayor de Operaciones",
+      "BG. Carlos Alberto Padilla Cepeda, Comisión al exterior",
+      "BG. Eduardo Alberto Arias Rojas, Jefe de la Jefatura Estado Mayor Generador de Fuerza",
+      "BG. William Fernando Caicedo Benavides, Comandante de la Octava División",
+      "BG. Carlos Eduardo Caycedo Bocanegra, Comandante de la Séptima División",
+      "BG. Javier Humberto Cómbita Guzmán, Comandante de la Segunda Brigada",
+      "BG. William Roberto Medina Díaz, Jefe del Departamento de Inteligencia y Contrainteligencia",
+      "CR. Manuel Enrique Zafra Mejía, Comandante de la Vigésima Séptima Brigada",
+      "CR. Jairo Antonio Castillo Colorado, Comandante de la Novena Brigada",
+      "CR. Johny Hernando Bautista Beltrán, Jefe del Departamento de Planeación",
+      "CR. Alex Guillermo Tarazona Zambrano, Comandante del Centro Nacional de Entrenamiento",
+      "CR. Juan Gabriel Giraldo Castañeda, Comandante de la Décima Tercera Brigada",
+      "CR. Jorge Adrián Guerra Rivas, Jefe de la Jefatura de Estado Mayor de Inteligencia",
+      "CR. Carlos Andrés Rodríguez Martínez, Jefe de Estado Mayor División de Aviación Asalto Aéreo",
+      "CR. Wilson Miguel Zarabanda Fuentes, Comandante de la Cuarta Brigada",
+      "CR. Carlos Arturo Hincapié Medina, Comandante de la Fuerza de Tarea Hércules",
+      "CR. Douglas Saavedra Hernández, Comandante de la Décima Octava Brigada",
+      "CR. Juan Fernando Carmona Cardona, Comandante del Comando de Ingenieros",
+      "CR. Carlos Eduardo Luque Ochoa, Director de la Escuela Militar de Cadetes General José María Córdova",
+      "CR. Geovanni Andrés Cortés Molina, Comandante de la Fuerza de Tarea Vulcano",
+      "CR. Farid Felipe Fonseca Bahamón, Comandante de la Vigésima Segunda Brigada de Selva"
     ];
     var catalogoObservacionesS3 = {
       "MTM-C2": ["Transporte de autoridades militares"].concat(catalogoAltosMandosS3.map(function(persona) { return "Transporte del señor " + persona; }), ["Transporte de señores Generales del Estado Mayor","Transporte de personal en cumplimiento de requerimientos del Comando","Transporte de personal y material"]),
@@ -721,7 +766,8 @@
       "MA-OCI": ["Transporte de personal y material (Sistema C-UAS)","Transporte de personal (Transporte de féretros)","Movimiento de aeronave por término de requerimiento"].concat(catalogoAltosMandosS3.map(function(persona) { return "Transporte del señor " + persona; }), ["Transporte de personal y material","Transporte de personal"]),
       "MA-OCI-E": ["Entrenamiento recurrente","Entrenamiento continuado","Entrenamiento continuado 01 P. (Lanzamiento de paracaidistas - Línea Estática)","Entrenamiento de misión","Evaluación de pericia","Entrenamiento de repaso","Recobro de autonomía"],
       "R-RA": ["Vuelo de reconocimiento de área"],
-      "MA-OCI-M": ["Vuelo de prueba limitado","Vuelo de prueba","Vuelo de comprobación"]
+      "MA-OCI-M": ["Vuelo de prueba limitado","Vuelo de prueba","Vuelo de comprobación"],
+      "MA-OCI-I": ["Realizará vuelo de calificación 01 P"]
     };
     function normalizarTextoBusquedaS3(texto) {
       return (texto || "").toString().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
