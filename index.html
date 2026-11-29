@@ -1324,15 +1324,21 @@
                   a.remFase = Math.max(0, Math.round((a.proximaFase - a.horasActuales) * 10) / 10);
                 }
 
-                var asig = parseFloat(r[10]);
-                if (!isNaN(asig)) a.asignadas = Math.round(asig * 10) / 10;
-
+                // HORAS DEL MES: el parte maneja horas base (K), voladas (L)
+                // y horas reasignadas (N). Las columnas O y P son fórmulas
+                // (K + N y O - L), por lo que se recalculan aquí para evitar
+                // depender de valores de fórmula guardados que pueden estar desactualizados.
+                var asigBase = parseFloat(r[10]);
                 var vol = parseFloat(r[11]);
-                if (!isNaN(vol)) a.voladasMes = Math.round(vol * 10) / 10;
+                var reasig = parseFloat(r[13]);
 
-                var disp = parseFloat(r[12]);
-                if (!isNaN(disp)) a.dispMes = Math.round(disp * 10) / 10;
-                else a.dispMes = Math.max(0, Math.round(((a.asignadas || 0) - (a.voladasMes || 0)) * 10) / 10);
+                if (!isNaN(vol)) a.voladasMes = Math.round(vol * 10) / 10;
+                if (isNaN(reasig)) reasig = 0;
+
+                if (!isNaN(asigBase)) {
+                  a.asignadas = Math.round((asigBase + reasig) * 10) / 10;
+                  a.dispMes = Math.max(0, Math.round((a.asignadas - (Number(a.voladasMes) || 0)) * 10) / 10);
+                }
 
                 var rawPernocta = String(r[16] || "").trim();
                 var normPernocta = normalizarTexto(rawPernocta);
