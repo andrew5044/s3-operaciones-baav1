@@ -343,7 +343,7 @@
           '<div id="rdAviso" style="margin-bottom:8px;"></div>' +
           '<div class="rd-lista-scroll" id="rdLista"></div>' +
           '<details class="card" style="margin-top:8px;">' +
-            '<summary style="cursor:pointer;font-size:11px;font-weight:900;color:#94a3b8;text-transform:uppercase;">⚙️ Configuración del radar</summary>' +
+            '<summary style="cursor:pointer;font-size:11px;font-weight:900;color:#94a3b8;text-transform:uppercase;">⚙️ Configuración del radar (avanzado)</summary>' +
             '<div style="display:flex;flex-direction:column;gap:8px;margin-top:10px;">' +
               '<label style="font-size:10px;color:#94a3b8;font-weight:800;text-transform:uppercase;">Fuente del mapa' +
                 '<select class="rd-input" id="rdFuente" style="margin-top:4px;">' + opcionesFuente + '</select></label>' +
@@ -470,9 +470,9 @@
     // Avisos
     var aviso = "";
     if (!cfg.proxy) {
-      aviso = '<div class="rd-aviso">🗺️ El <b>mapa en vivo</b> ya muestra solo las 20 aeronaves de la flota. ' +
-        'Para ver aquí el estado de cada una (en vuelo, altitud, velocidad, avisos de despegue/aterrizaje), ' +
-        'configura el <b>enlace de datos</b> gratuito en ⚙️ Configuración.</div>';
+      aviso = '<div class="rd-aviso">🗺️ El <b>mapa en vivo</b> muestra solo las 20 aeronaves de la flota. ' +
+        'Toca <b>🎯 Seguir</b> para centrar y seguir una aeronave. Las que vuelan sin ADS-B activo o fuera de la cobertura ' +
+        'de receptores comunitarios (escasa en Colombia) no aparecen en el mapa.</div>';
     } else if (ultimoError) {
       aviso = '<div class="rd-aviso rd-err">⚠️ No hay respuesta del enlace de datos (' + esc(ultimoError) + '). ' +
         'Se muestran las últimas posiciones conocidas. El mapa sigue funcionando.</div>';
