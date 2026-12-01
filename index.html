@@ -2,203 +2,451 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#070b14">
   <title>S3 Operaciones BAAV1</title>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <style>
+    /* =========================================================
+       SISTEMA VISUAL S-3 — tablero operativo de aviación
+       ========================================================= */
+    :root {
+      --bg: #070b14;
+      --surface: #0e1525;
+      --surface-2: #131c30;
+      --surface-3: #18233b;
+      --border: #22304a;
+      --border-strong: #31415f;
+      --text: #eef3fb;
+      --muted: #9aabc6;
+      --faint: #6b7c99;
+      --accent: #f5a524;
+      --info: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #f43f5e;
+      --purple: #a855f7;
+      --radius: 14px;
+      --radius-sm: 10px;
+      --shadow: 0 1px 0 rgba(255,255,255,.04) inset, 0 10px 28px -12px rgba(0,0,0,.65);
+      --shadow-hover: 0 1px 0 rgba(255,255,255,.06) inset, 0 16px 36px -14px rgba(0,0,0,.8);
+      --ease: cubic-bezier(.2,.8,.2,1);
+    }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
-    body { background: #090d16; color: #f8fafc; padding-bottom: 75px; }
-    header { background: #0f172a; border-bottom: 1px solid #1e293b; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 40; }
-    .badge { background: #f59e0b; color: #000; font-weight: 900; font-size: 11px; padding: 2px 6px; border-radius: 4px; }
-    .card { background: #131d31; border: 1px solid #1e293b; border-radius: 12px; padding: 12px; margin-bottom: 10px; }
-    .pill { display: inline-flex; align-items: center; font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 9999px; text-transform: uppercase; }
-    .pill-green { background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); }
-    .pill-amber { background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3); }
-    .pill-red { background: rgba(244, 63, 94, 0.15); color: #f43f5e; border: 1px solid rgba(244, 63, 94, 0.3); }
-    .pill-blue { background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.3); }
-    .pill-purple { background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.3); }
-    .pill-gray { background: rgba(148, 163, 184, 0.15); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.3); }
-    .bar-bg { background: #1e293b; height: 6px; border-radius: 999px; overflow: hidden; margin: 6px 0; }
-    .bar-fill { height: 100%; border-radius: 999px; transition: width 0.3s ease; }
-    .btn-outline { background: transparent; border: 1px solid #334155; color: #94a3b8; padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 700; cursor: pointer; }
-    .btn-outline:active { background: #1e293b; }
-    nav { position: fixed; bottom: 0; left: 0; right: 0; background: #0f172a; border-top: 1px solid #1e293b; display: flex; justify-content: space-around; padding: 10px 0; z-index: 50; }
-    .nav-btn { background: none; border: none; color: #64748b; font-size: 11px; font-weight: 800; display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; }
-    .nav-btn.active { color: #f59e0b; }
-    .tab-content { display: none; padding: 12px 14px; }
-    .tab-content.active { display: block; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      background: radial-gradient(1200px 600px at 10% -10%, rgba(56,189,248,.07), transparent 60%),
+                  radial-gradient(900px 500px at 110% 0%, rgba(245,165,36,.06), transparent 55%), var(--bg);
+      background-attachment: fixed;
+      color: var(--text); padding-bottom: calc(84px + env(safe-area-inset-bottom)); line-height: 1.4;
+    }
+    b, .num { font-variant-numeric: tabular-nums; }
+    ::selection { background: rgba(245,165,36,.35); }
+
+    /* ---------- Encabezado ---------- */
+    header {
+      background: rgba(10,16,29,.85); backdrop-filter: saturate(140%) blur(10px); -webkit-backdrop-filter: saturate(140%) blur(10px);
+      border-bottom: 1px solid var(--border); padding: 10px 16px; display: flex; justify-content: space-between; align-items: center;
+      gap: 10px; position: sticky; top: 0; z-index: 40;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .badge { background: linear-gradient(135deg, #fbbf24, #f59e0b); color: #111; font-weight: 900; font-size: 12px; padding: 6px 8px; border-radius: 8px; box-shadow: 0 4px 14px -4px rgba(245,165,36,.7); }
+    .brand-title { font-size: 14px; font-weight: 900; letter-spacing: .4px; text-transform: uppercase; white-space: nowrap; }
+    .brand-sub { font-size: 10px; color: var(--ok); font-family: ui-monospace, Menlo, monospace; letter-spacing: .6px; display: flex; align-items: center; gap: 6px; }
+    .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 0 rgba(34,197,94,.6); animation: latido 2s infinite; }
+    @keyframes latido { 0% { box-shadow: 0 0 0 0 rgba(34,197,94,.55); } 70% { box-shadow: 0 0 0 8px rgba(34,197,94,0); } 100% { box-shadow: 0 0 0 0 rgba(34,197,94,0); } }
+    .header-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+    /* ---------- Tarjetas, pastillas, barras ---------- */
+    .card {
+      background: linear-gradient(180deg, var(--surface-2), var(--surface)); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 14px; margin-bottom: 12px; box-shadow: var(--shadow);
+      transition: transform .18s var(--ease), box-shadow .18s var(--ease), border-color .18s var(--ease);
+    }
+    .card-title { font-size: 12px; font-weight: 900; text-transform: uppercase; letter-spacing: .5px; display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+    .card-accent-info { border-top: 3px solid var(--info); }
+    .card-accent-ok { border-top: 3px solid var(--ok); }
+    .card-accent-warn { border-top: 3px solid var(--accent); }
+    .card-accent-purple { border-top: 3px solid var(--purple); }
+    .flota-grid .card:hover { transform: translateY(-2px); box-shadow: var(--shadow-hover); border-color: var(--border-strong); }
+    .pill { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 9999px; text-transform: uppercase; letter-spacing: .3px; white-space: nowrap; }
+    .pill-green { background: rgba(34,197,94,.14); color: #4ade80; border: 1px solid rgba(34,197,94,.32); }
+    .pill-amber { background: rgba(245,158,11,.14); color: #fbbf24; border: 1px solid rgba(245,158,11,.32); }
+    .pill-red { background: rgba(244,63,94,.14); color: #fb7185; border: 1px solid rgba(244,63,94,.35); }
+    .pill-blue { background: rgba(56,189,248,.14); color: #7dd3fc; border: 1px solid rgba(56,189,248,.32); }
+    .pill-purple { background: rgba(168,85,247,.15); color: #d8b4fe; border: 1px solid rgba(168,85,247,.35); }
+    .pill-gray { background: rgba(148,163,184,.13); color: #b6c2d6; border: 1px solid rgba(148,163,184,.28); }
+    .bar-bg { background: #1c2740; height: 7px; border-radius: 999px; overflow: hidden; margin: 7px 0; }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width .5s var(--ease); }
+
+    /* ---------- Botones con retroalimentación ---------- */
+    .btn, .btn-outline {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; font-weight: 800;
+      border-radius: 10px; transition: transform .12s var(--ease), background .18s, border-color .18s, color .18s, box-shadow .18s; user-select: none;
+    }
+    .btn-outline { background: transparent; border: 1px solid var(--border-strong); color: var(--muted); padding: 6px 11px; font-size: 11px; }
+    .btn-outline:hover { border-color: var(--info); color: var(--info); background: rgba(56,189,248,.06); }
+    .btn:active, .btn-outline:active, .nav-btn:active { transform: scale(.96); }
+    .btn { border: none; padding: 12px 14px; font-size: 13px; text-transform: uppercase; letter-spacing: .4px; width: 100%; color: #06101f; }
+    .btn-info { background: linear-gradient(180deg, #5cc8fa, #38bdf8); box-shadow: 0 8px 20px -10px rgba(56,189,248,.9); }
+    .btn-ok { background: linear-gradient(180deg, #34d399, #22c55e); box-shadow: 0 8px 20px -10px rgba(34,197,94,.9); }
+    .btn-wa { background: linear-gradient(180deg, #3ee07f, #25d366); box-shadow: 0 8px 20px -10px rgba(37,211,102,.9); }
+    .btn-accent { background: linear-gradient(180deg, #fbbf24, #f59e0b); box-shadow: 0 8px 20px -10px rgba(245,165,36,.9); }
+    .btn:hover { filter: brightness(1.06); }
+    .btn:disabled { opacity: .45; cursor: not-allowed; filter: grayscale(.4); }
+    .btn.is-done { background: linear-gradient(180deg, #34d399, #16a34a) !important; color: #04110a; }
+    .btn-ghost-info { border-color: rgba(56,189,248,.6); color: #7dd3fc; }
+    .btn-ghost-danger { border-color: rgba(244,63,94,.55); color: #fb7185; }
+    .btn-ghost-danger:hover { border-color: var(--danger); color: #fecdd3; background: rgba(244,63,94,.08); }
+    .btn-ghost-warn { border-color: rgba(245,158,11,.6); color: #fbbf24; }
+    .btn-ghost-ok { border-color: rgba(34,197,94,.6); color: #4ade80; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+
+    /* ---------- Formularios ---------- */
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .form-grid .full { grid-column: 1 / -1; }
+    .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+    .lbl { font-size: 11px; color: var(--muted); font-weight: 800; text-transform: uppercase; letter-spacing: .45px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .lbl .req { color: var(--accent); }
+    .inp {
+      width: 100%; background: #0a1120; border: 1px solid var(--border-strong); color: var(--text); padding: 11px 12px; border-radius: 10px;
+      font-size: 14px; font-weight: 700; transition: border-color .18s, box-shadow .18s, background .18s; appearance: none; -webkit-appearance: none;
+    }
+    select.inp { background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+      background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 34px; }
+    .inp::placeholder { color: var(--faint); font-weight: 500; }
+    .inp:hover { border-color: #3f5276; }
+    .inp:focus { outline: none; border-color: var(--info); box-shadow: 0 0 0 3px rgba(56,189,248,.18); background: #0b1426; }
+    .inp-ruta { border-color: rgba(56,189,248,.6); }
+    .inp-mono { font-family: ui-monospace, Menlo, monospace; font-weight: 900; text-transform: uppercase; letter-spacing: .5px; }
+    .field.is-valid .inp { border-color: rgba(34,197,94,.55); }
+    .field.is-invalid .inp { border-color: rgba(244,63,94,.7); box-shadow: 0 0 0 3px rgba(244,63,94,.12); }
+    .field.is-warn .inp { border-color: rgba(245,158,11,.7); }
+    .field.is-warn .chk { opacity: 1; transform: scale(1); color: #fbbf24; }
+    .chk { font-size: 10px; font-weight: 900; opacity: 0; transform: scale(.6); transition: all .18s var(--ease); }
+    .field.is-valid .chk { opacity: 1; transform: scale(1); color: #4ade80; }
+    .field.is-invalid .chk { opacity: 1; transform: scale(1); color: #fb7185; }
+    .hint { font-size: 11px; color: var(--faint); line-height: 1.35; }
+    .hint.ok { color: #4ade80; } .hint.bad { color: #fb7185; } .hint.warn { color: #fbbf24; }
+    .ruta-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
+    .ruta-chip { font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 999px; background: #0f1a2e; border: 1px solid var(--border-strong); color: #cfe3ff; animation: entrar .2s var(--ease); }
+    .ruta-chip.bad { border-color: rgba(244,63,94,.6); color: #fda4af; background: rgba(244,63,94,.08); }
+    .ruta-flecha { color: var(--faint); font-size: 11px; align-self: center; }
+    .sugerencias { display: none; position: relative; z-index: 20; max-height: 210px; overflow-y: auto; background: #0b1324; border: 1px solid var(--border-strong); border-radius: 10px; margin-top: 4px; box-shadow: var(--shadow-hover); }
+    .sugerencias > div { padding: 10px 12px; color: #e2e8f0; font-size: 12px; cursor: pointer; border-bottom: 1px solid #1a2540; transition: background .12s; }
+    .sugerencias > div:hover { background: rgba(56,189,248,.1); }
+    .textarea-msg { width: 100%; background: #070d19; border: 1px solid var(--border-strong); color: var(--text); padding: 12px; border-radius: 10px; font-size: 13px; line-height: 1.55; resize: vertical; font-family: ui-monospace, Menlo, Consolas, monospace; transition: border-color .18s, box-shadow .18s; }
+    .textarea-msg:focus { outline: none; border-color: var(--info); box-shadow: 0 0 0 3px rgba(56,189,248,.18); }
+    .edit-flag { display: none; font-size: 10px; font-weight: 900; color: #fbbf24; }
+    .edit-flag.on { display: inline; }
+
+    /* ---------- KPIs ---------- */
+    .kpi-hero { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+    .kpi-big { font-size: 34px; font-weight: 900; color: #4ade80; letter-spacing: -.5px; line-height: 1; }
+    .kpi-big small { font-size: 13px; color: var(--muted); font-weight: 600; letter-spacing: 0; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+    .kpi { background: rgba(10,17,32,.7); border: 1px solid var(--border); border-radius: 12px; padding: 10px; text-align: center; transition: transform .18s var(--ease), border-color .18s; }
+    .kpi:hover { transform: translateY(-2px); border-color: var(--border-strong); }
+    .kpi b { display: block; font-size: 22px; font-weight: 900; line-height: 1.1; }
+    .kpi span { font-size: 9.5px; color: var(--muted); font-weight: 800; text-transform: uppercase; letter-spacing: .4px; }
+    .pulso { animation: pulso .45s var(--ease); }
+    @keyframes pulso { 0% { transform: scale(1); } 40% { transform: scale(1.18); } 100% { transform: scale(1); } }
+
+    /* ---------- Secciones de flota ---------- */
+    .section-head { margin: 18px 0 10px; font-size: 12px; font-weight: 900; text-transform: uppercase; letter-spacing: .5px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .flota-grid { display: grid; grid-template-columns: 1fr; gap: 0 12px; }
+
+    /* ---------- Lista de vuelos de la orden ---------- */
+    .vuelo-item { background: #0b1324; border: 1px solid var(--border); border-left: 4px solid var(--info); border-radius: 12px; padding: 11px; animation: entrar .25s var(--ease); transition: border-color .18s, transform .18s var(--ease); }
+    .vuelo-item:hover { transform: translateX(2px); border-color: var(--border-strong); }
+    .vuelo-item.dia { border-left-color: var(--purple); }
+    .vacio { color: var(--faint); font-size: 12px; text-align: center; padding: 18px 8px; border: 1px dashed var(--border-strong); border-radius: 12px; }
+    .aviso { font-size: 12px; line-height: 1.45; color: #dbe6f7; background: rgba(56,189,248,.08); border-left: 3px solid var(--info); border-radius: 8px; padding: 9px 11px; margin-bottom: 10px; }
+    .aviso.warn { background: rgba(245,158,11,.09); border-left-color: var(--warn); }
+    .seg { display: inline-flex; background: #0a1120; border: 1px solid var(--border-strong); border-radius: 10px; padding: 3px; gap: 2px; flex-wrap: wrap; }
+    .seg button { background: none; border: none; color: var(--muted); font-size: 11px; font-weight: 800; padding: 6px 9px; border-radius: 8px; cursor: pointer; transition: all .15s; }
+    .seg button.on { background: var(--surface-3); color: var(--text); box-shadow: 0 2px 8px -2px rgba(0,0,0,.6); }
+    .modo-banner { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; margin-bottom: 12px; font-size: 12px; font-weight: 700; }
+    .modo-banner.noche { background: rgba(56,189,248,.08); border: 1px solid rgba(56,189,248,.3); color: #bfe6fb; }
+    .modo-banner.dia { background: rgba(168,85,247,.1); border: 1px solid rgba(168,85,247,.35); color: #e9d5ff; }
+    .modo-banner .ico { font-size: 20px; }
+
+    /* ---------- Navegación ---------- */
+    nav {
+      position: fixed; bottom: 0; left: 0; right: 0; background: rgba(10,16,29,.92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      border-top: 1px solid var(--border); display: flex; justify-content: space-around; padding: 8px 4px calc(8px + env(safe-area-inset-bottom)); z-index: 50;
+    }
+    .nav-btn { position: relative; background: none; border: none; color: var(--faint); font-size: 10.5px; font-weight: 800; display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; padding: 6px 8px; border-radius: 12px; transition: color .18s, background .18s, transform .12s; flex: 1; max-width: 140px; }
+    .nav-btn .ico { font-size: 18px; line-height: 1; transition: transform .2s var(--ease); }
+    .nav-btn.active { color: var(--accent); background: rgba(245,165,36,.1); }
+    .nav-btn.active .ico { transform: translateY(-1px) scale(1.08); }
+    .nav-count { position: absolute; top: 0; right: 14%; min-width: 17px; height: 17px; padding: 0 5px; border-radius: 999px; background: var(--danger); color: #fff; font-size: 10px; font-weight: 900; display: none; align-items: center; justify-content: center; box-shadow: 0 0 0 2px #0a101d; }
+    .nav-count.on { display: inline-flex; }
+    .nav-count.purple { background: var(--purple); }
+    .nav-count.info { background: #0ea5e9; }
+
+    /* ---------- Vistas ---------- */
+    .tab-content { display: none; padding: 14px; max-width: 1320px; margin: 0 auto; }
+    .tab-content.active { display: block; animation: entrar .28s var(--ease); }
+    @keyframes entrar { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+    .prog-grid { display: grid; grid-template-columns: 1fr; gap: 12px; align-items: start; }
+
+    /* ---------- Notificaciones (toasts) ---------- */
+    .toast-zona { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(92px + env(safe-area-inset-bottom)); z-index: 200; display: flex; flex-direction: column; gap: 8px; width: min(92vw, 420px); pointer-events: none; }
+    .toast { pointer-events: auto; display: flex; align-items: flex-start; gap: 10px; background: rgba(15,23,42,.97); border: 1px solid var(--border-strong); border-left: 4px solid var(--info); color: var(--text); padding: 11px 13px; border-radius: 12px; font-size: 13px; font-weight: 700; box-shadow: 0 18px 40px -12px rgba(0,0,0,.8); animation: toastIn .28s var(--ease); }
+    .toast.ok { border-left-color: var(--ok); } .toast.err { border-left-color: var(--danger); } .toast.warn { border-left-color: var(--warn); }
+    .toast.salir { animation: toastOut .25s var(--ease) forwards; }
+    .toast .t-ico { font-size: 16px; line-height: 1.2; }
+    @keyframes toastIn { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: none; } }
+    @keyframes toastOut { to { opacity: 0; transform: translateY(10px) scale(.97); } }
+
+    /* ---------- Escritorio ---------- */
+    @media (min-width: 900px) {
+      body { padding-bottom: 24px; }
+      nav { position: sticky; top: 57px; bottom: auto; justify-content: center; gap: 6px; border-top: none; border-bottom: 1px solid var(--border); padding: 8px 16px; z-index: 39; }
+      .nav-btn { flex-direction: row; font-size: 12.5px; gap: 8px; padding: 9px 16px; max-width: none; flex: 0 0 auto; }
+      .nav-btn .ico { font-size: 16px; }
+      .nav-count { position: static; box-shadow: none; }
+      .toast-zona { left: auto; right: 20px; transform: none; bottom: 20px; }
+      .tab-content { padding: 20px 24px; }
+      .flota-grid { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
+      .prog-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 18px; }
+      .prog-grid > .col-der { position: sticky; top: 124px; }
+    }
+    @media (max-width: 560px) {
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      .inp { font-size: 16px; } /* evita el zoom automático en iPhone */
+      .brand-sub { display: none; }
+      .btn-header-txt { display: none; }
+      .form-grid { gap: 10px; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
   </style>
 </head>
 <body>
 
   <header>
-    <div style="display:flex; align-items:center; gap:10px;">
+    <div class="brand">
       <div class="badge">S3</div>
-      <div>
-        <div style="font-size:13px; font-weight:900; text-transform:uppercase;">OPERACIONES BAAV1</div>
-        <div style="font-size:10px; color:#10b981; font-family:monospace;">PARTE DIARIO OFICIAL</div>
+      <div style="min-width:0;">
+        <div class="brand-title">Operaciones BAAV1</div>
+        <div class="brand-sub"><span class="live-dot"></span>PARTE DIARIO OFICIAL</div>
       </div>
     </div>
-    <div style="display:flex; align-items:center; gap:8px;">
+    <div class="header-actions">
       <input type="file" id="inputParteExcel" accept=".xlsx,.xls" style="display:none;" onchange="importarParteExcel(event)">
-      <button onclick="document.getElementById('inputParteExcel').click()" class="btn-outline" style="border-color:#10b981; color:#34d399; font-weight:800; font-size:11px; padding:6px 10px; cursor:pointer;">📂 Cargar Parte (.xlsx)</button>
-      <button type="button" onclick="sincronizarDesdeNube(false)" class="pill pill-green" id="badgeCloudStatus" style="cursor:pointer; border:none; outline:none;">☁️ SINCRONIZAR</button>
+      <button onclick="document.getElementById('inputParteExcel').click()" class="btn-outline btn-ghost-ok" style="padding:8px 11px;" title="Cargar parte diario en Excel">📂 <span class="btn-header-txt">Cargar Parte (.xlsx)</span></button>
+      <button type="button" onclick="sincronizarDesdeNube(false)" class="pill pill-green" id="badgeCloudStatus" style="cursor:pointer; outline:none; padding:7px 10px;">☁️ SINCRONIZAR</button>
     </div>
   </header>
 
+  <nav aria-label="Secciones">
+    <button class="nav-btn active" onclick="cambiarVista('flota')"><span class="ico">✈️</span><span>Flota & Horas</span></button>
+    <button class="nav-btn" onclick="cambiarVista('simulador')"><span class="ico">🌙</span><span>Programación S-3</span><span class="nav-count info" id="navCountNoche">0</span></button>
+    <button class="nav-btn" onclick="cambiarVista('actualizacion')"><span class="ico">⚡</span><span>Actualización</span><span class="nav-count purple" id="navCountDia">0</span></button>
+    <button class="nav-btn" onclick="cambiarVista('radar')"><span class="ico">📡</span><span>Radar Flota EJC</span></button>
+  </nav>
+
   <!-- PESTAÑA 1: FLOTA & HORAS -->
   <div id="viewFlota" class="tab-content active">
-    <div class="card" style="border-top: 3px solid #10b981;">
-      <div style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; letter-spacing:0.5px;">BALANCE OPERACIONAL DEL MES (FLOTA TOTAL)</div>
-      <div style="display:flex; justify-content:space-between; align-items:baseline; margin:6px 0;">
-        <span style="font-size:26px; font-weight:900; color:#34d399;" id="txtTotalDisp">0.0 <span style="font-size:12px; color:#94a3b8; font-weight:normal;">h disponibles</span></span>
+    <div class="card card-accent-ok">
+      <div class="kpi-hero">
+        <div>
+          <div class="lbl" style="margin-bottom:8px;">Balance operacional del mes · flota total</div>
+          <div class="kpi-big" id="txtTotalDisp">0.0 <small>h disponibles</small></div>
+        </div>
+        <div style="display:flex; gap:14px; font-size:12px; color:var(--muted); flex-wrap:wrap;">
+          <span>CUPO ASIGNADO: <b id="txtTotalAsig" style="color:var(--text);">0.0 h</b></span>
+          <span>VOLADAS EN EL MES: <b id="txtTotalVol" style="color:#fbbf24;">0.0 h</b></span>
+        </div>
       </div>
-      <div style="display:flex; justify-content:space-between; font-size:11px; color:#94a3b8; border-top:1px solid #1e293b; padding-top:6px; margin-top:4px;">
-        <span>CUPO ASIGNADO: <b id="txtTotalAsig" style="color:#f1f5f9;">0.0 h</b></span>
-        <span>VOLADAS EN EL MES: <b id="txtTotalVol" style="color:#fbbf24;">0.0 h</b></span>
+      <div class="bar-bg" style="height:9px; margin-top:12px;"><div class="bar-fill" id="kpiBarraConsumo" style="width:0%; background:linear-gradient(90deg,#22c55e,#f5a524);"></div></div>
+      <div style="display:flex; justify-content:space-between; font-size:10.5px; color:var(--faint); font-weight:700;">
+        <span id="kpiTxtConsumo">Consumo del cupo: 0%</span><span id="kpiTxtMes">Día 0 de 0 del mes</span>
+      </div>
+      <div class="kpi-grid">
+        <div class="kpi"><b id="kpiBog" style="color:#7dd3fc;">0</b><span>En Bogotá</span></div>
+        <div class="kpi"><b id="kpiDiv" style="color:#fbbf24;">0</b><span>En División</span></div>
+        <div class="kpi"><b id="kpiHangar" style="color:#fb7185;">0</b><span>BAMAV-1</span></div>
+        <div class="kpi"><b id="kpiAlertas" style="color:#f87171;">0</b><span>Alertas S-3</span></div>
       </div>
     </div>
 
-    <!-- SECCIÓN BOGOTÁ -->
-    <div style="margin: 14px 0 8px; font-size:11px; font-weight:900; color:#38bdf8; text-transform:uppercase; display:flex; justify-content:space-between; align-items:center;">
-      <span>✈️ FLOTA BASE BOGOTÁ (LÍNEA DE VUELO)</span>
+    <div class="section-head" style="color:#7dd3fc;">
+      <span>✈️ Flota base Bogotá (línea de vuelo)</span>
       <span class="pill pill-blue" id="badgeCountBogota">0</span>
     </div>
-    <div id="listaBogota"></div>
+    <div id="listaBogota" class="flota-grid"></div>
 
-    <!-- SECCIÓN DIVISIÓN / ÁREA -->
-    <div style="margin: 18px 0 8px; font-size:11px; font-weight:900; color:#f59e0b; text-transform:uppercase; display:flex; justify-content:space-between; align-items:center;">
-      <span>📍 DESTACADAS EN DIVISIÓN (PERNOCTA EN ÁREA)</span>
+    <div class="section-head" style="color:#fbbf24;">
+      <span>📍 Destacadas en División (pernocta en área)</span>
       <span class="pill pill-amber" id="badgeCountDiv">0</span>
     </div>
-    <div id="listaDivision"></div>
+    <div id="listaDivision" class="flota-grid"></div>
 
-    <!-- SECCIÓN HANGAR BAMAV-1 -->
-    <div style="margin: 20px 0 8px; font-size:11px; font-weight:900; color:#f43f5e; text-transform:uppercase; display:flex; justify-content:space-between; align-items:center; cursor:pointer;" onclick="toggleHangar()">
-      <span>🛠️ HANGAR BAMAV-1 (MANTENIMIENTO / BAJA)</span>
-      <span style="font-size:10px; color:#94a3b8;" id="txtToggleHangar">▲ Ocultar</span>
+    <div class="section-head" style="color:#fb7185; cursor:pointer;" onclick="toggleHangar()" role="button" tabindex="0">
+      <span>🛠️ Hangar BAMAV-1 (mantenimiento / baja)</span>
+      <span style="font-size:10.5px; color:var(--muted);" id="txtToggleHangar">▲ Ocultar</span>
     </div>
-    <div id="listaHangar"></div>
+    <div id="listaHangar" class="flota-grid"></div>
   </div>
 
-  <!-- PESTAÑA 2: PROGRAMACIÓN S-3 (MULTI-AERONAVE, PAX, CARGA, OBSERVACIONES) -->
+  <!-- PESTAÑA 2: PROGRAMACIÓN S-3 (ORDEN DE LA NOCHE PARA MAÑANA) -->
   <div id="viewSimulador" class="tab-content">
-    <div class="card" style="border-top:3px solid #38bdf8; margin-bottom:12px;">
-      <div style="font-weight:900; font-size:13px; text-transform:uppercase; color:#38bdf8; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center;">
-        <span>⚡ PROGRAMACIÓN S-3 • PLANIFICACIÓN</span>
-        <span class="pill pill-green" id="badgeTotalACL">0 DISPONIBLES EN BOGOTÁ</span>
-      </div>
-
-      <div style="display:flex; flex-direction:column; gap:10px;">
-        <div>
-          <label style="font-size:11px; color:#94a3b8; font-weight:700; text-transform:uppercase; display:block; margin-bottom:4px;">Unidad</label>
-          <select id="simUnidad" onchange="actualizarUnidadObservacion(); calcularSimulacionRapida()" style="width:100%; box-sizing:border-box; background:#0f172a; border:1px solid #334155; color:#f8fafc; padding:10px; border-radius:8px; font-weight:700; margin-top:4px;">
-            <option value="">-- Seleccionar Unidad --</option>
-            <option value="COEJC">COEJC</option>
-            <option value="SECEJ">SECEJ</option>
-            <option value="JEMOP">JEMOP</option>
-            <option value="CEIGE">CEIGE</option>
-            <option value="DAVAA">DAVAA</option>
-            <option value="BRIAV32">BRIAV32</option>
-            <option value="BRIAV25">BRIAV25</option>
-            <option value="BIGAM">BIGAM</option>
-            <option value="BETRA">BETRA</option>
-            <option value="COGFM">COGFM</option>
-          </select>
-        </div>
-        <div>
-          <label style="font-size:11px; color:#94a3b8; font-weight:700; text-transform:uppercase; display:block; margin-bottom:4px;">Tarea</label>
-          <select id="simTarea" onchange="actualizarSugerenciasObservacion(); calcularSimulacionRapida()" style="width:100%; box-sizing:border-box; background:#0f172a; border:1px solid #334155; color:#f8fafc; padding:10px; border-radius:8px; font-weight:700; margin-top:4px;">
-            <option value="">-- Seleccionar Tarea --</option>
-            <option value="MTM-C2">MTM-C2</option>
-            <option value="MA-OCI-SA">MA-OCI-SA</option>
-            <option value="MA-OCI">MA-OCI</option>
-            <option value="R-RA">R-RA</option>
-            <option value="MA-OCI-E">MA-OCI-E</option>
-            <option value="MA-OCI-M">MA-OCI-M</option>
-            <option value="MA-OCI-I">MA-OCI-I</option>
-          </select>
-        </div>
-        <div>
-          <label style="font-size:11px; color:#94a3b8; font-weight:700; text-transform:uppercase;">Aeronave Operativa (Solo Bogotá)</label>
-          <select id="simSelAvion" onchange="calcularSimulacionRapida()" style="width:100%; box-sizing:border-box; background:#0f172a; border:1px solid #334155; color:#f8fafc; padding:10px; border-radius:8px; font-weight:700; margin-top:4px;">
-            <option value="">-- Seleccionar Aeronave en Bogotá --</option>
-          </select>
-        </div>
-
-        <!-- 2. Hora Salida (Fila independiente) -->
-        <div>
-          <label style="font-size:11px; color:#94a3b8; font-weight:700; text-transform:uppercase; display:block; margin-bottom:4px;">2. Hora Salida (ETD)</label>
-          <input type="time" id="simETD" value="08:00" onchange="calcularSimulacionRapida()" style="width:100%; box-sizing:border-box; background:#0f172a; border:1px solid #334155; color:#f8fafc; padding:10px 12px; border-radius:8px; font-weight:700; font-size:14px;">
-        </div>
-
-        <!-- 3. Pasajeros (PAX) (Fila independiente abajo) -->
-        <div>
-          <label style="font-size:11px; color:#94a3b8; font-weight:700; text-transform:uppercase; display:block; margin-bottom:4px;">3. Pasajeros (PAX)</label>
-          <input type="number" id="simPax" placeholder="Ej: 8" min="0" oninput="calcularSimulacionRapida()" style="width:100%; box-sizing:border-box; background:#0f172a; border:1px solid #334155; color:#f8fafc; padding:10px 12px; border-radius:8px; font-weight:700; font-size:14px;">
-        </div>
-
-        <!-- Fila con Carga y Observaciones / Motivo de Vuelo -->
-        <div style="display:flex; flex-direction:column; gap:10px;">
-          <div>
-            <label style="font-size:11px; color:#94a3b8; font-weight:700; text-transform:uppercase;">4. Carga Transportada</label>
-            <input type="text" id="simCarga" value="200 lbs" placeholder="Ej: 150 kg repuestos, valijas, etc." oninput="calcularSimulacionRapida()" style="width:100%; box-sizing:border-box; background:#0f172a; border:1px solid #334155; color:#f8fafc; padding:10px; border-radius:8px; font-size:12px; margin-top:4px;">
+    <div class="prog-grid">
+      <div class="col-izq" id="slotFormNoche">
+        <!-- FORMULARIO COMPARTIDO (se mueve entre Programación y Actualización) -->
+        <div id="bloqueFormulario">
+          <div class="modo-banner noche" id="modoBanner">
+            <span class="ico" id="modoBannerIco">🌙</span>
+            <div><div id="modoBannerTitulo">Programación de la noche</div><div style="font-size:11px; font-weight:600; opacity:.8;" id="modoBannerSub">Vuelos para mañana · se agregan a la orden consolidada</div></div>
           </div>
-          <div>
-            <label style="font-size:11px; color:#94a3b8; font-weight:700; text-transform:uppercase;">5. Observaciones / Motivo de Vuelo</label>
-            <input type="text" id="simObsMision" list="listaSugerenciasObservacion" placeholder="Escribe o selecciona el motivo del vuelo" oninput="actualizarSugerenciasObservacion(); calcularSimulacionRapida()" onblur="setTimeout(ocultarSugerenciasObservacion, 150); completarUnidadObservacion(); calcularSimulacionRapida()" autocomplete="off" style="width:100%; box-sizing:border-box; background:#0f172a; border:1px solid #334155; color:#f8fafc; padding:10px; border-radius:8px; font-size:12px; margin-top:4px;">
-            <div id="listaSugerenciasObservacion" style="display:none; position:relative; z-index:20; max-height:190px; overflow-y:auto; background:#111827; border:1px solid #334155; border-radius:8px; margin-top:4px;"></div>
-            <div style="font-size:10px; color:#64748b; margin-top:4px;">Sugerencias según la tarea. Puedes escribir y modificar libremente.</div>
+          <div class="card card-accent-info" id="cardFormulario">
+            <div class="card-title" style="color:#7dd3fc;">
+              <span>⚡ Planificación del vuelo</span>
+              <span class="pill pill-green" id="badgeTotalACL">0 DISPONIBLES EN BOGOTÁ</span>
+            </div>
+
+            <div class="form-grid">
+              <div class="field" id="fUnidad">
+                <label class="lbl" for="simUnidad"><span>1. Unidad <span class="req">*</span></span><span class="chk">✓</span></label>
+                <select id="simUnidad" class="inp" onchange="actualizarUnidadObservacion(); calcularSimulacionRapida()">
+                  <option value="">— Seleccionar —</option>
+                  <option value="COEJC">COEJC</option>
+                  <option value="SECEJ">SECEJ</option>
+                  <option value="JEMOP">JEMOP</option>
+                  <option value="CEIGE">CEIGE</option>
+                  <option value="DAVAA">DAVAA</option>
+                  <option value="BRIAV32">BRIAV32</option>
+                  <option value="BRIAV25">BRIAV25</option>
+                  <option value="BIGAM">BIGAM</option>
+                  <option value="BETRA">BETRA</option>
+                  <option value="COGFM">COGFM</option>
+                </select>
+              </div>
+              <div class="field" id="fTarea">
+                <label class="lbl" for="simTarea"><span>2. Tarea <span class="req">*</span></span><span class="chk">✓</span></label>
+                <select id="simTarea" class="inp" onchange="actualizarSugerenciasObservacion(); calcularSimulacionRapida()">
+                  <option value="">— Seleccionar —</option>
+                  <option value="MTM-C2">MTM-C2</option>
+                  <option value="MA-OCI-SA">MA-OCI-SA</option>
+                  <option value="MA-OCI">MA-OCI</option>
+                  <option value="R-RA">R-RA</option>
+                  <option value="MA-OCI-E">MA-OCI-E</option>
+                  <option value="MA-OCI-M">MA-OCI-M</option>
+                  <option value="MA-OCI-I">MA-OCI-I</option>
+                </select>
+              </div>
+              <div class="field full" id="fAvion">
+                <label class="lbl" for="simSelAvion"><span>3. Aeronave operativa (solo Bogotá) <span class="req">*</span></span><span class="chk">✓</span></label>
+                <select id="simSelAvion" class="inp" onchange="calcularSimulacionRapida()">
+                  <option value="">-- Seleccionar Aeronave en Bogotá --</option>
+                </select>
+              </div>
+              <div class="field" id="fEtd">
+                <label class="lbl" for="simETD"><span>4. Hora salida (ETD)</span><span class="chk">✓</span></label>
+                <input type="time" id="simETD" class="inp" value="08:00" onchange="calcularSimulacionRapida()">
+              </div>
+              <div class="field" id="fPax">
+                <label class="lbl" for="simPax"><span>5. Pasajeros (PAX)</span><span class="chk">✓</span></label>
+                <input type="number" id="simPax" class="inp" placeholder="Ej: 8" min="0" inputmode="numeric" oninput="calcularSimulacionRapida()">
+                <div class="hint" id="hintPax"></div>
+              </div>
+              <div class="field full" id="fCarga">
+                <label class="lbl" for="simCarga"><span id="lblCarga">6. Carga transportada</span><span class="chk">✓</span></label>
+                <input type="text" id="simCarga" class="inp" value="200 lbs" placeholder="Ej: 150 kg repuestos, valijas, etc." oninput="calcularSimulacionRapida()">
+              </div>
+              <div class="field full" id="fObs">
+                <label class="lbl" for="simObsMision"><span>7. Observaciones / motivo de vuelo</span><span class="chk">✓</span></label>
+                <input type="text" id="simObsMision" class="inp" placeholder="Escribe o selecciona el motivo del vuelo" oninput="actualizarSugerenciasObservacion(); calcularSimulacionRapida()" onblur="setTimeout(ocultarSugerenciasObservacion, 150); completarUnidadObservacion(); calcularSimulacionRapida()" autocomplete="off" style="font-weight:600;">
+                <div id="listaSugerenciasObservacion" class="sugerencias"></div>
+                <div class="hint">Sugerencias según la tarea. Puedes escribir y modificar libremente.</div>
+              </div>
+              <div class="field full" id="fRuta">
+                <label class="lbl" for="simInputRuta"><span>8. Ruta (escribe rápido: skbo skmd sksr) <span class="req">*</span></span><span class="chk">✓</span></label>
+                <input type="text" id="simInputRuta" class="inp inp-mono inp-ruta" placeholder="Ej: skbo skmd sktq" oninput="calcularSimulacionRapida()" autocomplete="off" autocapitalize="characters" spellcheck="false">
+                <div class="ruta-chips" id="rutaChips"></div>
+                <div class="hint" id="hintRuta">Escribe los ICAO separados por espacio o guión.</div>
+              </div>
+            </div>
           </div>
-        </div>
 
-        <div>
-          <label style="font-size:11px; color:#94a3b8; font-weight:700; text-transform:uppercase;">6. Ruta (Escribe rápido: skbo skmd sksr)</label>
-          <input type="text" id="simInputRuta" placeholder="Ej: skbo skmd sktq" oninput="calcularSimulacionRapida()" style="width:100%; box-sizing:border-box; background:#0f172a; border:1px solid #38bdf8; color:#f8fafc; padding:12px; border-radius:8px; font-weight:900; font-family:monospace; font-size:14px; text-transform:uppercase; margin-top:4px;">
-          <div style="font-size:10px; color:#64748b; margin-top:3px;">Escribe los ICAO separados por espacio o guión.</div>
+          <!-- PREVISUALIZACIÓN DE LA MISIÓN ACTUAL -->
+          <div id="simResultado" style="display:none;" class="card"></div>
         </div>
       </div>
-    </div>
 
-    <!-- PREVISUALIZACIÓN DE LA MISIÓN ACTUAL -->
-    <div id="simResultado" style="display:none; margin-bottom:12px;" class="card"></div>
+      <div class="col-der">
+        <!-- CONSOLIDADO DE ORDEN DE VUELO MULTI-AERONAVE -->
+        <div class="card card-accent-ok">
+          <div class="card-title" style="color:#4ade80;">
+            <span>📋 Orden de vuelo consolidada (<span id="countMisionesProg">0</span>)</span>
+            <button onclick="limpiarOrdenVuelo()" class="btn-outline btn-ghost-danger" style="font-size:10.5px; padding:5px 9px;">Vaciar todo</button>
+          </div>
 
-    <!-- CONSOLIDADO DE ORDEN DE VUELO MULTI-AERONAVE -->
-    <div class="card" style="border-top:3px solid #10b981;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-        <span style="font-size:12px; font-weight:900; color:#34d399; text-transform:uppercase;">📋 ORDEN DE VUELO CONSOLIDADA (<span id="countMisionesProg">0</span>)</span>
-        <button onclick="limpiarOrdenVuelo()" class="btn-outline" style="border-color:#f43f5e; color:#f87171; font-size:10px; padding:3px 8px;">Vaciar Todo</button>
-      </div>
+          <div id="listaMisionesProgramadas" style="display:flex; flex-direction:column; gap:8px;">
+            <div class="vacio">No has agregado aeronaves a la orden aún. Planifica a la izquierda y pulsa "Agregar a la Orden".</div>
+          </div>
 
-      <div id="listaMisionesProgramadas" style="display:flex; flex-direction:column; gap:8px;">
-        <div style="color:#64748b; font-size:11px; text-align:center; padding:12px 0;">No has agregado aeronaves a la orden aún. Planifica arriba y pulsa "Agregar a la Orden".</div>
-      </div>
-
-      <!-- BOTONES DE ACCIÓN PARA EL RADIOPERADOR -->
-      <div id="panelEnvioRadio" style="display:none; margin-top:14px; display:flex; flex-direction:column; gap:8px;">
-        <button onclick="enviarWhatsAppRadioperador()" style="width:100%; background:#25D366; border:none; color:#000; font-weight:900; padding:12px; border-radius:8px; cursor:pointer; font-size:13px; text-transform:uppercase; display:flex; align-items:center; justify-content:center; gap:8px;">
-          <span>📲 Enviar Orden al Radioperador (WhatsApp)</span>
-        </button>
-        <button onclick="copiarTextoRadioperador()" class="btn-outline" style="width:100%; padding:10px; font-size:12px; font-weight:800; border-color:#38bdf8; color:#38bdf8; text-transform:uppercase;">
-          📋 Copiar Formato al Portapapeles
-        </button>
-        <div>
-          <label for="textoOrdenEditable" style="font-size:10px; color:#94a3b8; font-weight:800;">MENSAJE COMPLETO (EDITABLE)</label>
-          <textarea id="textoOrdenEditable" oninput="textoOrdenEditadoManualmente=true" rows="12" style="width:100%; background:#090d16; border:1px solid #334155; color:#f8fafc; padding:10px; border-radius:8px; font-size:12px; line-height:1.5; resize:vertical;"></textarea>
-          <button onclick="regenerarMensajeOrden()" class="btn-outline" style="width:100%; margin-top:6px; padding:8px; border-color:#f59e0b; color:#fbbf24;">↻ Regenerar mensaje desde los vuelos cargados</button>
+          <div id="panelEnvioRadio" style="display:none; margin-top:14px; flex-direction:column; gap:8px;">
+            <button onclick="enviarWhatsAppRadioperador()" class="btn btn-wa">📲 Enviar orden al radioperador (WhatsApp)</button>
+            <button onclick="copiarTextoRadioperador(this)" class="btn-outline btn-ghost-info" style="width:100%; padding:11px; font-size:12px; text-transform:uppercase;">📋 Copiar formato al portapapeles</button>
+            <div>
+              <label for="textoOrdenEditable" class="lbl" style="margin:6px 0;"><span>Mensaje completo (editable)</span><span class="edit-flag" id="flagEditNoche">✎ EDITADO A MANO</span></label>
+              <textarea id="textoOrdenEditable" class="textarea-msg" oninput="textoOrdenEditadoManualmente=true; marcarEditado('noche', true)" rows="12"></textarea>
+              <button onclick="regenerarMensajeOrden(); notificar('Mensaje regenerado desde los vuelos cargados', 'ok')" class="btn-outline btn-ghost-warn" style="width:100%; margin-top:8px; padding:9px;">↻ Regenerar mensaje desde los vuelos cargados</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- PESTAÑA 3: RADAR FLOTA EJC (RASTREO AÉREO EN VIVO) — contenido generado por radar.js -->
+  <!-- PESTAÑA 3: ACTUALIZACIÓN (VUELOS PROGRAMADOS EL MISMO DÍA) -->
+  <div id="viewActualizacion" class="tab-content">
+    <div class="prog-grid">
+      <div class="col-izq" id="slotFormDia"></div>
+
+      <div class="col-der">
+        <div class="card card-accent-purple">
+          <div class="card-title" style="color:#d8b4fe;">
+            <span>⚡ Actualización del día (<span id="countMisionesDia">0</span>)</span>
+            <button onclick="limpiarActualizacion()" class="btn-outline btn-ghost-danger" style="font-size:10.5px; padding:5px 9px;">Vaciar todo</button>
+          </div>
+
+          <div id="avisoDiaAnterior" class="aviso warn" style="display:none;"></div>
+
+          <div id="listaMisionesDia" style="display:flex; flex-direction:column; gap:8px;">
+            <div class="vacio">Sin vuelos de actualización. Planifica a la izquierda y pulsa "Agregar a la Actualización".</div>
+          </div>
+
+          <div id="panelEnvioDia" style="display:none; margin-top:14px; flex-direction:column; gap:8px;">
+            <div class="field">
+              <span class="lbl"><span>Saludo del mensaje</span><span id="txtSaludoAuto" style="color:var(--faint); text-transform:none; font-weight:700;"></span></span>
+              <div class="seg" id="segSaludo" role="radiogroup" aria-label="Saludo">
+                <button type="button" data-saludo="auto" class="on" onclick="elegirSaludo('auto')">🕒 Automático</button>
+                <button type="button" data-saludo="buenos días" onclick="elegirSaludo('buenos días')">Buenos días</button>
+                <button type="button" data-saludo="buenas tardes" onclick="elegirSaludo('buenas tardes')">Buenas tardes</button>
+                <button type="button" data-saludo="buenas noches" onclick="elegirSaludo('buenas noches')">Buenas noches</button>
+              </div>
+            </div>
+            <button onclick="enviarWhatsAppActualizacion()" class="btn btn-wa">📲 Enviar actualización (WhatsApp)</button>
+            <button onclick="copiarTextoActualizacion(this)" class="btn-outline btn-ghost-info" style="width:100%; padding:11px; font-size:12px; text-transform:uppercase;">📋 Copiar actualización al portapapeles</button>
+            <div>
+              <label for="textoActualizacionEditable" class="lbl" style="margin:6px 0;"><span>Mensaje de actualización (editable)</span><span class="edit-flag" id="flagEditDia">✎ EDITADO A MANO</span></label>
+              <textarea id="textoActualizacionEditable" class="textarea-msg" oninput="textoDiaEditadoManualmente=true; marcarEditado('dia', true)" rows="14"></textarea>
+              <button onclick="regenerarMensajeActualizacion(); notificar('Actualización regenerada con la hora y fecha actuales', 'ok')" class="btn-outline btn-ghost-warn" style="width:100%; margin-top:8px; padding:9px;">↻ Regenerar (fecha, hora y saludo actuales)</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PESTAÑA 4: RADAR FLOTA EJC (RASTREO AÉREO EN VIVO) — contenido generado por radar.js -->
   <div id="viewRadar" class="tab-content"></div>
 
-  <nav>
-    <button class="nav-btn active" onclick="cambiarVista('flota')">✈️<span>Flota & Horas</span></button>
-    <button class="nav-btn" onclick="cambiarVista('simulador')">⚡<span>Programación S-3</span></button>
-    <button class="nav-btn" onclick="cambiarVista('radar')">📡<span>Radar Flota EJC</span></button>
-  </nav>
+  <div class="toast-zona" id="toastZona" aria-live="polite" aria-atomic="false"></div>
 
   <script>
     var AEROPUERTOS = {"SKAD": {"nombre": "Acandí", "lat": 8.4978, "lon": -77.2741}, "SKAG": {"nombre": "Aguachica", "lat": 8.247, "lon": -73.5814}, "SKAP": {"nombre": "Apiay", "lat": 4.0761, "lon": -73.5627}, "SKAC": {"nombre": "Araracuara", "lat": -0.6009, "lon": -72.398}, "SKUC": {"nombre": "Arauca", "lat": 7.0689, "lon": -70.7369}, "SKAR": {"nombre": "Armenia", "lat": 4.4528, "lon": -75.7664}, "SKBS": {"nombre": "Bahía Solano", "lat": 6.2029, "lon": -77.3947}, "SKEJ": {"nombre": "Barrancabermeja", "lat": 7.0243, "lon": -73.8068}, "SKBM": {"nombre": "Barranco Minas", "lat": 3.4907, "lon": -69.8082}, "SKBQ": {"nombre": "Barranquilla", "lat": 10.8896, "lon": -74.7808}, "SKBO": {"nombre": "Bogotá", "lat": 4.7016, "lon": -74.1469}, "SKBG": {"nombre": "Bucaramanga", "lat": 7.1265, "lon": -73.1848}, "SKBU": {"nombre": "Buenaventura", "lat": 3.8196, "lon": -76.9898}, "SKBN": {"nombre": "Buenavista", "lat": 10.8879, "lon": -72.9004}, "SKCL": {"nombre": "Cali", "lat": 3.5427, "lon": -76.3819}, "SKLC": {"nombre": "Carepa", "lat": 7.812, "lon": -76.7164}, "SKCI": {"nombre": "Carimagua", "lat": 4.5642, "lon": -71.3364}, "SKCG": {"nombre": "Cartagena", "lat": 10.4424, "lon": -75.513}, "SKGO": {"nombre": "Cartago", "lat": 4.7582, "lon": -75.9557}, "SKCU": {"nombre": "Caucasia", "lat": 7.9685, "lon": -75.1985}, "SKHA": {"nombre": "Chaparral", "lat": 3.7243, "lon": -75.4658}, "SKGY": {"nombre": "Chía", "lat": 4.8123, "lon": -74.0649}, "SKBR": {"nombre": "Ciénaga de Oro", "lat": 8.8853, "lon": -75.6822}, "SKCM": {"nombre": "Cimitarra", "lat": 6.3675, "lon": -73.9707}, "SKCD": {"nombre": "Condoto", "lat": 5.072, "lon": -76.6764}, "SKCZ": {"nombre": "Corozal", "lat": 9.3327, "lon": -75.2856}, "SKCV": {"nombre": "Coveñas", "lat": 9.4009, "lon": -75.6913}, "SKCN": {"nombre": "Cravo Norte", "lat": 6.3164, "lon": -70.2114}, "SKCC": {"nombre": "Cúcuta", "lat": 7.9276, "lon": -72.5115}, "SKUM": {"nombre": "Cumaribo", "lat": 4.4483, "lon": -69.7807}, "SKBC": {"nombre": "El Banco", "lat": 9.0455, "lon": -73.9749}, "SKYP": {"nombre": "Yopal", "lat": 5.3191, "lon": -72.384}, "SKFL": {"nombre": "Florencia", "lat": 1.5892, "lon": -75.5644}, "SKGI": {"nombre": "Girardot", "lat": 4.2762, "lon": -74.7967}, "SKGB": {"nombre": "Guabito", "lat": 3.459, "lon": -76.4966}, "SKGP": {"nombre": "Guapi", "lat": 2.5701, "lon": -77.898}, "SKIB": {"nombre": "Ibagué", "lat": 4.4216, "lon": -75.1333}, "SKIP": {"nombre": "Ipiales", "lat": 0.8619, "lon": -77.6718}, "SKLB": {"nombre": "La Jagua de Ibirico", "lat": 9.5878, "lon": -73.4553}, "SKJC": {"nombre": "Juanchaco", "lat": 3.934, "lon": -77.3615}, "SKGA": {"nombre": "La Gaviota", "lat": 4.5505, "lon": -70.9254}, "SKNA": {"nombre": "La Macarena", "lat": 2.1757, "lon": -73.7867}, "SKLM": {"nombre": "La Mina", "lat": 11.2325, "lon": -72.4901}, "SKLR": {"nombre": "Larandia", "lat": 1.4544, "lon": -75.4754}, "SKLT": {"nombre": "Leticia", "lat": -4.1911, "lon": -69.942}, "SKMA": {"nombre": "Madrid", "lat": 4.728, "lon": -74.2756}, "SKMG": {"nombre": "Magangué", "lat": 9.2847, "lon": -74.8461}, "SKMJ": {"nombre": "Maicao", "lat": 11.3899, "lon": -72.2392}, "SKMZ": {"nombre": "Manizales", "lat": 5.0296, "lon": -75.4647}, "SKQU": {"nombre": "Mariquita", "lat": 5.2126, "lon": -74.8836}, "SKMD": {"nombre": "Medellín", "lat": 6.2197, "lon": -75.5906}, "SKME": {"nombre": "Melgar", "lat": 4.2164, "lon": -74.635}, "SKMF": {"nombre": "Miraflores", "lat": 1.35, "lon": -71.9444}, "SKMU": {"nombre": "Mitú", "lat": 1.2537, "lon": -70.2339}, "SKMP": {"nombre": "Mompós", "lat": 9.2583, "lon": -74.4384}, "SKMR": {"nombre": "Montería", "lat": 8.8237, "lon": -75.8258}, "SKMO": {"nombre": "Morelia", "lat": 3.7505, "lon": -71.4561}, "SKNV": {"nombre": "Neiva", "lat": 2.9501, "lon": -75.294}, "SKNQ": {"nombre": "Nuquí", "lat": 5.7103, "lon": -77.2619}, "SKOC": {"nombre": "Ocaña", "lat": 8.3151, "lon": -73.3583}, "SKOE": {"nombre": "Orocué", "lat": 4.7904, "lon": -71.3482}, "SKPA": {"nombre": "Paipa", "lat": 5.7645, "lon": -73.1054}, "SKPQ": {"nombre": "Palanquero", "lat": 5.4836, "lon": -74.6574}, "SKPS": {"nombre": "Pasto", "lat": 1.3967, "lon": -77.2909}, "SKPZ": {"nombre": "Paz de Ariporo", "lat": 5.8761, "lon": -71.8867}, "SKPE": {"nombre": "Pereira", "lat": 4.8127, "lon": -75.7395}, "SKPI": {"nombre": "Pitalito", "lat": 1.8578, "lon": -76.0857}, "SKPP": {"nombre": "Popayán", "lat": 2.4544, "lon": -76.6093}, "SKPV": {"nombre": "Providencia", "lat": 13.3575, "lon": -81.358}, "SKAS": {"nombre": "Puerto Asís", "lat": 0.5052, "lon": -76.5008}, "SKPB": {"nombre": "Puerto Bolívar", "lat": 12.2215, "lon": -71.9848}, "SKPC": {"nombre": "Puerto Carreño", "lat": 6.1847, "lon": -67.4932}, "SKPG": {"nombre": "Puerto Gaitán", "lat": 4.3044, "lon": -72.0844}, "SKPD": {"nombre": "Puerto Inírida", "lat": 3.8535, "lon": -67.9062}, "SKLG": {"nombre": "Puerto Leguízamo", "lat": -0.1823, "lon": -74.7708}, "SKUI": {"nombre": "Quibdó", "lat": 5.6908, "lon": -76.6412}, "SKRH": {"nombre": "Riohacha", "lat": 11.5262, "lon": -72.926}, "SKRG": {"nombre": "Rionegro", "lat": 6.1645, "lon": -75.4231}, "SKRU": {"nombre": "Sabana de Torres", "lat": 7.3832, "lon": -73.5054}, "SKSP": {"nombre": "San Andrés", "lat": 12.5836, "lon": -81.7112}, "SKSJ": {"nombre": "San José del Guaviare", "lat": 2.5797, "lon": -72.6394}, "SKSV": {"nombre": "San Vicente del Caguán", "lat": 2.1522, "lon": -74.7663}, "SKSM": {"nombre": "Santa Marta", "lat": 11.1196, "lon": -74.2306}, "SKSA": {"nombre": "Saravena", "lat": 6.9519, "lon": -71.8572}, "SKSO": {"nombre": "Sogamoso", "lat": 5.6773, "lon": -72.9703}, "SKTM": {"nombre": "Tame", "lat": 6.4511, "lon": -71.7603}, "SKTR": {"nombre": "Taraira", "lat": -0.5678, "lon": -69.6388}, "SKTB": {"nombre": "Tibú", "lat": 8.6315, "lon": -72.7304}, "SKTI": {"nombre": "Tolemaida", "lat": 4.2448, "lon": -74.6499}, "SKTL": {"nombre": "Tolú", "lat": 9.5094, "lon": -75.5854}, "SKTQ": {"nombre": "Tres Esquinas", "lat": 0.7459, "lon": -75.234}, "SKTD": {"nombre": "Trinidad", "lat": 5.4328, "lon": -71.6625}, "SKCO": {"nombre": "Tumaco", "lat": 1.8144, "lon": -78.7492}, "SKVP": {"nombre": "Valledupar", "lat": 10.435, "lon": -73.2495}, "SKVG": {"nombre": "Villa Garzón", "lat": 0.9788, "lon": -76.6056}, "SKVN": {"nombre": "Villanueva", "lat": 4.6247, "lon": -72.9469}, "SKVV": {"nombre": "Villavicencio", "lat": 4.1679, "lon": -73.6138}};
@@ -286,7 +534,7 @@
     // Descarga un archivo JSON de respaldo directamente al dispositivo
     function exportarRespaldoSeguridad() {
       if (!flota || flota.length === 0) {
-        alert("No hay datos cargados para respaldar.");
+        notificar("No hay datos cargados para respaldar.", "warn");
         return;
       }
       var blob = new Blob([JSON.stringify(flota, null, 2)], { type: "application/json" });
@@ -384,7 +632,7 @@
       .catch(function(err) {
         enProcesoSincronizacion = false;
         console.error("Error al guardar en Firebase:", err);
-        alert("Atención: No se pudo subir a la nube. Revisa tu conexión a internet.");
+        notificar("No se pudo subir a la nube. Revisa tu conexión a internet; los datos quedan guardados en este dispositivo.", "err");
       });
     }
 
@@ -467,7 +715,7 @@
 
       guardarDatos();
       guardarEnNube(flota).then(function() {
-        alert('✅ Fecha de entrega actualizada a "' + nueva + '" y sincronizada en todos los dispositivos.');
+        notificar('Fecha de entrega de ' + av.matricula + ' actualizada a "' + nueva + '" y sincronizada', 'ok');
       });
     };
 
@@ -580,7 +828,8 @@
       var elDisp = document.getElementById("txtTotalDisp");
       if (elAsig) elAsig.innerText = totAsig.toFixed(1) + " h";
       if (elVol) elVol.innerText = totVol.toFixed(1) + " h";
-      if (elDisp) elDisp.innerHTML = totDisp.toFixed(1) + ' <span style="font-size:12px; color:#94a3b8; font-weight:normal;">h disponibles</span>';
+      if (elDisp) elDisp.innerHTML = totDisp.toFixed(1) + ' <small>h disponibles</small>';
+      actualizarKPIs();
     }
 
     function toggleHangar() {
@@ -799,62 +1048,294 @@
       if (campo && campo.value.trim()) campo.value = normalizarObservacionConUnidad(campo.value, document.getElementById("simUnidad").value);
     }
     function actualizarUnidadObservacion() { completarUnidadObservacion(); }
+    // ================================================================
+    // UTILIDADES DE INTERFAZ: toasts, copiado con confirmación, contadores
+    // ================================================================
+    function escHTML(s) {
+      return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
+        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+      });
+    }
+
+    function notificar(mensaje, tipo) {
+      var zona = document.getElementById("toastZona");
+      if (!zona) return;
+      var iconos = { ok: "✅", err: "⛔", warn: "⚠️", info: "ℹ️" };
+      var t = document.createElement("div");
+      t.className = "toast " + (tipo || "info");
+      t.setAttribute("role", tipo === "err" ? "alert" : "status");
+      t.innerHTML = '<span class="t-ico">' + (iconos[tipo] || iconos.info) + '</span><span>' + escHTML(mensaje).replace(/\n/g, "<br>") + '</span>';
+      t.onclick = function() { cerrar(); };
+      zona.appendChild(t);
+      while (zona.children.length > 4) zona.removeChild(zona.firstChild);
+      var cerrado = false;
+      function cerrar() {
+        if (cerrado) return; cerrado = true;
+        t.className += " salir";
+        setTimeout(function() { if (t.parentNode) t.parentNode.removeChild(t); }, 260);
+      }
+      setTimeout(cerrar, tipo === "err" ? 7000 : 3600);
+    }
+
+    function pulsar(el) {
+      if (!el) return;
+      el.classList.remove("pulso");
+      void el.offsetWidth;
+      el.classList.add("pulso");
+    }
+
+    function fijarNumero(id, valor) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      var nuevo = String(valor);
+      if (el.innerText !== nuevo) { el.innerText = nuevo; pulsar(el); }
+    }
+
+    function copiarAlPortapapeles(texto, boton, mensajeOk) {
+      function exito() {
+        notificar(mensajeOk || "Copiado al portapapeles", "ok");
+        if (boton) {
+          var original = boton.getAttribute("data-original") || boton.innerHTML;
+          boton.setAttribute("data-original", original);
+          boton.innerHTML = "✓ ¡Copiado!";
+          boton.classList.add("btn-ghost-ok");
+          clearTimeout(boton._t);
+          boton._t = setTimeout(function() { boton.innerHTML = original; boton.classList.remove("btn-ghost-ok"); }, 2200);
+        }
+      }
+      function respaldo() {
+        try {
+          var ta = document.createElement("textarea");
+          ta.value = texto; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+          document.body.appendChild(ta); ta.select();
+          var ok = document.execCommand("copy");
+          document.body.removeChild(ta);
+          if (ok) exito(); else notificar("No se pudo copiar. Selecciona el texto y cópialo manualmente.", "err");
+        } catch(e) { notificar("No se pudo copiar. Selecciona el texto y cópialo manualmente.", "err"); }
+      }
+      if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(texto).then(exito, respaldo);
+      else respaldo();
+    }
+
+    // KPIs del tablero de flota (no cambian ningún dato, solo los resumen)
+    function actualizarKPIs() {
+      if (!flota || !flota.length) return;
+      var bog = 0, div = 0, hang = 0, alertas = 0, asig = 0, vol = 0;
+      flota.forEach(function(a) {
+        if (!a) return;
+        asig += Number(a.asignadas) || 0;
+        vol += Number(a.voladasMes || a.voladas) || 0;
+        if (esDeBAMAV1(a)) { hang++; return; }
+        var p = normalizarTexto(a.pernocta);
+        if (p.indexOf("BOGOTA") !== -1 || p === "") bog++; else div++;
+        var rem = Number(a.remFase !== undefined ? a.remFase : a.rem) || 0;
+        var disp = Math.max(0, (Number(a.asignadas) || 0) - (Number(a.voladasMes || a.voladas) || 0));
+        if (rem <= 5.0 || ((Number(a.asignadas) || 0) > 0 && disp <= 3.0)) alertas++;
+      });
+      fijarNumero("kpiBog", bog);
+      fijarNumero("kpiDiv", div);
+      fijarNumero("kpiHangar", hang);
+      fijarNumero("kpiAlertas", alertas);
+      var pct = asig > 0 ? Math.min(100, Math.round(vol / asig * 100)) : 0;
+      var hoy = new Date();
+      var diasMes = new Date(hoy.getFullYear(), hoy.getMonth() + 1, 0).getDate();
+      var pctMes = Math.round(hoy.getDate() / diasMes * 100);
+      var barra = document.getElementById("kpiBarraConsumo");
+      if (barra) barra.style.width = pct + "%";
+      var t1 = document.getElementById("kpiTxtConsumo");
+      if (t1) t1.innerText = "Consumo del cupo: " + pct + "%" + (pct > pctMes + 10 ? " · por encima del ritmo del mes" : "");
+      var t2 = document.getElementById("kpiTxtMes");
+      if (t2) t2.innerText = "Día " + hoy.getDate() + " de " + diasMes + " (" + pctMes + "% del mes)";
+    }
+
+    // Validación rápida y visual del formulario de vuelo
+    function marcarCampo(id, estado) {
+      var f = document.getElementById(id);
+      if (!f) return;
+      f.className = "field" + (f.className.indexOf("full") !== -1 ? " full" : "") + (estado ? " is-" + estado : "");
+      var c = f.querySelector(".chk");
+      if (c) c.innerText = (estado === "invalid" || estado === "warn") ? "!" : "✓";
+    }
+    function validarFormularioVuelo(sp, tokens) {
+      var u = document.getElementById("simUnidad").value;
+      var t = document.getElementById("simTarea").value;
+      var av = document.getElementById("simSelAvion").value;
+      var paxVal = document.getElementById("simPax").value;
+      var obs = document.getElementById("simObsMision").value.trim();
+      var carga = document.getElementById("simCarga").value.trim();
+      marcarCampo("fUnidad", u ? "valid" : "");
+      marcarCampo("fTarea", t ? "valid" : "");
+      marcarCampo("fAvion", av ? "valid" : "");
+      marcarCampo("fEtd", document.getElementById("simETD").value ? "valid" : "");
+      marcarCampo("fObs", obs ? "valid" : "");
+      marcarCampo("fCarga", carga ? (modoProgramacion === "dia" && !/\d/.test(carga) ? "warn" : "valid") : "");
+
+      var hintPax = document.getElementById("hintPax");
+      if (paxVal === "") { marcarCampo("fPax", ""); if (hintPax) { hintPax.className = "hint"; hintPax.innerText = sp && sp.maxPax ? "Capacidad: " + sp.maxPax + " PAX" : ""; } }
+      else if (sp && sp.maxPax && parseInt(paxVal) > sp.maxPax) { marcarCampo("fPax", "invalid"); if (hintPax) { hintPax.className = "hint bad"; hintPax.innerText = "Supera la capacidad (" + sp.maxPax + " PAX)"; } }
+      else { marcarCampo("fPax", "valid"); if (hintPax) { hintPax.className = "hint ok"; hintPax.innerText = sp && sp.maxPax ? (sp.maxPax - parseInt(paxVal || 0)) + " asientos libres de " + sp.maxPax : ""; } }
+
+      // Ruta: chips con nombre de ciudad y aviso de códigos no reconocidos
+      var chips = document.getElementById("rutaChips");
+      var hint = document.getElementById("hintRuta");
+      var raw = document.getElementById("simInputRuta").value.trim();
+      var toks = tokens && tokens.length ? tokens : raw.toUpperCase().replace(/[-,;]/g, " ").split(/\s+/).filter(Boolean);
+      var desconocidos = toks.filter(function(c) { return !AEROPUERTOS[c]; });
+      if (chips) {
+        chips.innerHTML = toks.map(function(c, i) {
+          var ap = AEROPUERTOS[c];
+          return (i ? '<span class="ruta-flecha">➔</span>' : '') +
+            '<span class="ruta-chip' + (ap ? '' : ' bad') + '" title="' + (ap ? escHTML(ap.nombre) : 'Código no reconocido') + '">' + escHTML(c) + (ap ? ' · ' + escHTML(ap.nombre) : ' ?') + '</span>';
+        }).join("");
+      }
+      if (!toks.length) { marcarCampo("fRuta", ""); if (hint) { hint.className = "hint"; hint.innerText = "Escribe los ICAO separados por espacio o guión."; } }
+      else if (desconocidos.length) { marcarCampo("fRuta", "invalid"); if (hint) { hint.className = "hint bad"; hint.innerText = "No reconocido: " + desconocidos.join(", ") + " — se calculará con 120 NM por tramo. Revisa el código."; } }
+      else if (toks.length < 2) { marcarCampo("fRuta", "warn"); if (hint) { hint.className = "hint warn"; hint.innerText = "Agrega al menos origen y destino."; } }
+      else { marcarCampo("fRuta", "valid"); if (hint) { hint.className = "hint ok"; hint.innerText = "✓ " + toks.length + " aeródromos reconocidos · " + (toks.length - 1) + " tramo(s)"; } }
+
+      var faltan = [];
+      if (!u) faltan.push("unidad");
+      if (!t) faltan.push("tarea");
+      return { faltan: faltan, desconocidos: desconocidos };
+    }
+
+    // ================================================================
+    // ÓRDENES DE VUELO: NOCHE (programación para mañana) y DÍA (actualización)
+    // Ambas usan el mismo formulario; cada una tiene su lista y su contador.
+    // ================================================================
+    var misionesDia = [];
+    try { misionesDia = JSON.parse(localStorage.getItem("BAAV1_MISIONES_DIA_PROD")) || []; } catch(e) { misionesDia = []; }
+    var fechaMisionesDia = localStorage.getItem("BAAV1_MISIONES_DIA_FECHA") || "";
+    var modoProgramacion = "noche";            // "noche" | "dia"
+    var textoDiaEditadoManualmente = false;
+    var saludoElegido = "auto";
+    var MESES_ES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+    var CARGA_POR_DEFECTO = { noche: "200 lbs", dia: "" };
+
+    function claveHoy() { var d = new Date(); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+    function listaDeModo(modo) { return modo === "dia" ? misionesDia : misionesS3; }
+
     function guardarMisionesS3() { localStorage.setItem("BAAV1_MISIONES_S3_PROD", JSON.stringify(misionesS3)); }
+    function guardarMisionesDia() {
+      try {
+        localStorage.setItem("BAAV1_MISIONES_DIA_PROD", JSON.stringify(misionesDia));
+        if (misionesDia.length) {
+          if (!fechaMisionesDia) fechaMisionesDia = claveHoy();
+          localStorage.setItem("BAAV1_MISIONES_DIA_FECHA", fechaMisionesDia);
+        } else {
+          fechaMisionesDia = "";
+          localStorage.removeItem("BAAV1_MISIONES_DIA_FECHA");
+        }
+      } catch(e) {}
+    }
+    function guardarMisiones(modo) { if (modo === "dia") guardarMisionesDia(); else guardarMisionesS3(); }
+
+    // Orden cronológico por ETD ANTES de pintar, para que Editar/Quitar actúen siempre sobre el vuelo correcto
+    function ordenarPorETD(lista) { lista.sort(function(a, b) { return (a.etd || "").localeCompare(b.etd || ""); }); }
+
     function regenerarMensajeOrden() {
       var campo = document.getElementById("textoOrdenEditable");
       if (campo) campo.value = generarTextoOrdenRadioperador();
       textoOrdenEditadoManualmente = false;
+      marcarEditado("noche", false);
     }
     function actualizarMensajeOrden() { if (!textoOrdenEditadoManualmente) regenerarMensajeOrden(); }
 
-    function renderListaMisionesS3() {
-      var cont = document.getElementById("listaMisionesProgramadas");
-      var panel = document.getElementById("panelEnvioRadio");
-      var badge = document.getElementById("countMisionesProg");
-      if (!cont) return;
+    function regenerarMensajeActualizacion() {
+      var campo = document.getElementById("textoActualizacionEditable");
+      if (campo) campo.value = generarTextoActualizacion();
+      textoDiaEditadoManualmente = false;
+      marcarEditado("dia", false);
+      pintarSaludoAuto();
+    }
+    function actualizarMensajeActualizacion() { if (!textoDiaEditadoManualmente) regenerarMensajeActualizacion(); }
 
-      badge.innerText = misionesS3.length;
-      if (misionesS3.length === 0) {
-        cont.innerHTML = '<div style="color:#64748b; font-size:11px; text-align:center; padding:12px 0;">No has agregado aeronaves a la orden aún. Planifica arriba y pulsa "Agregar a la Orden".</div>';
-        if (panel) panel.style.display = "none";
-        return;
-      }
-
-      if (panel) panel.style.display = "flex";
-      cont.innerHTML = "";
-
-      for (var i = 0; i < misionesS3.length; i++) {
-        (function(idx) {
-          var m = misionesS3[idx];
-          var card = document.createElement("div");
-          card.style.cssText = "background:#0f172a; border:1px solid #1e293b; border-radius:8px; padding:10px;";
-          card.innerHTML =
-            '<div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:6px;">' +
-              '<div>' +
-                '<span style="font-weight:900; font-size:13px; color:#38bdf8;">' + m.matricula + ' (' + m.modelo + ')</span>' +
-                '<div style="font-size:10px; color:#34d399; font-weight:800; margin-top:2px;">Unidad: ' + (m.unidad || 'Sin seleccionar') + '</div>' +
-                '<div style="font-size:10px; color:#fbbf24; font-weight:800; margin-top:2px;">Tarea: ' + (m.tarea || 'Sin seleccionar') + '</div>' +
-                '<div style="font-size:11px; color:#f8fafc; font-weight:700; margin-top:2px;">' + m.rutaStr + '</div>' +
-              '</div>' +
-              '<div style="display:flex; gap:5px;"><button onclick="editarMisionS3(' + idx + ')" class="btn-outline" style="border-color:#38bdf8; color:#38bdf8; padding:2px 6px; font-size:10px;">✏️ Editar</button><button onclick="eliminarMisionS3(' + idx + ')" class="btn-outline" style="border-color:#f43f5e; color:#f87171; padding:2px 6px; font-size:10px;">✕ Quitar</button></div>' +
-            '</div>' +
-            (m.obs ? '<div style="font-size:11px; color:#fbbf24; background:rgba(245,158,11,0.1); border-left:2px solid #f59e0b; padding:4px 8px; border-radius:4px; margin-bottom:6px;"><b>Obs:</b> ' + m.obs + '</div>' : '') +
-            '<div style="display:flex; justify-content:space-between; font-size:10px; color:#94a3b8; background:#131d31; padding:6px 8px; border-radius:6px;">' +
-              '<span>ETD: <b style="color:#f1f5f9;">' + m.etd + '</b></span>' +
-              '<span>PAX: <b style="color:#f1f5f9;">' + m.pax + '</b></span>' +
-              (m.carga ? '<span>Carga: <b style="color:#f1f5f9;">' + m.carga + '</b></span>' : '') +
-              '<span>Dist: <b style="color:#f1f5f9;">' + m.dist + ' NM</b></span>' +
-              '<span>Vuelo: <b style="color:#34d399;">' + m.tiempoH + ' h</b></span>' +
-            '</div>';
-          cont.appendChild(card);
-        })(i);
-      }
-      actualizarMensajeOrden();
+    function marcarEditado(modo, on) {
+      var f = document.getElementById(modo === "dia" ? "flagEditDia" : "flagEditNoche");
+      if (f) f.className = "edit-flag" + (on ? " on" : "");
     }
 
-    function editarMisionS3(idx) {
-      var m = misionesS3[idx];
+    function tarjetaVueloHTML(m, idx, modo) {
+      var fnEditar = modo === "dia" ? "editarMisionDia" : "editarMisionS3";
+      var fnQuitar = modo === "dia" ? "eliminarMisionDia" : "eliminarMisionS3";
+      return '<div class="vuelo-item' + (modo === "dia" ? " dia" : "") + '">' +
+        '<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:8px;">' +
+          '<div style="min-width:0;">' +
+            '<div style="font-weight:900; font-size:14px; color:' + (modo === "dia" ? "#d8b4fe" : "#7dd3fc") + ';">' + escHTML(m.matricula) + ' <span style="font-weight:600; color:var(--muted); font-size:11px;">' + escHTML(m.modelo) + '</span></div>' +
+            '<div style="display:flex; gap:4px; flex-wrap:wrap; margin-top:5px;">' +
+              '<span class="pill ' + (m.unidad ? "pill-green" : "pill-red") + '">' + escHTML(m.unidad || "Sin unidad") + '</span>' +
+              '<span class="pill ' + (m.tarea ? "pill-amber" : "pill-red") + '">' + escHTML(m.tarea || "Sin tarea") + '</span>' +
+              '<span class="pill pill-gray">🕒 ' + escHTML(m.etd) + '</span>' +
+            '</div>' +
+            '<div style="font-size:12px; color:var(--text); font-weight:800; margin-top:6px; font-family:ui-monospace,Menlo,monospace;">' + escHTML(m.rutaStr) + '</div>' +
+          '</div>' +
+          '<div style="display:flex; gap:5px; flex-shrink:0;">' +
+            '<button onclick="' + fnEditar + '(' + idx + ')" class="btn-outline btn-ghost-info" style="padding:5px 8px; font-size:10.5px;" title="Editar vuelo">✏️ Editar</button>' +
+            '<button onclick="' + fnQuitar + '(' + idx + ')" class="btn-outline btn-ghost-danger" style="padding:5px 8px; font-size:10.5px;" title="Quitar vuelo">✕</button>' +
+          '</div>' +
+        '</div>' +
+        (m.obs ? '<div style="font-size:11.5px; color:#fde68a; background:rgba(245,158,11,0.09); border-left:2px solid var(--warn); padding:5px 9px; border-radius:6px; margin-bottom:7px;"><b>Obs:</b> ' + escHTML(m.obs) + '</div>' : '') +
+        '<div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; font-size:10.5px; color:var(--muted); background:#0e1729; padding:7px 9px; border-radius:8px;">' +
+          '<span>PAX: <b style="color:var(--text);">' + escHTML(m.pax) + '</b></span>' +
+          (m.carga ? '<span>Carga: <b style="color:var(--text);">' + escHTML(m.carga) + '</b></span>' : '') +
+          '<span>Dist: <b style="color:var(--text);">' + escHTML(m.dist) + ' NM</b></span>' +
+          '<span>Vuelo: <b style="color:#4ade80;">' + escHTML(m.tiempoH) + ' h</b></span>' +
+        '</div>' +
+      '</div>';
+    }
+
+    function renderListaMisiones(modo) {
+      var esDia = modo === "dia";
+      var lista = listaDeModo(modo);
+      var cont = document.getElementById(esDia ? "listaMisionesDia" : "listaMisionesProgramadas");
+      var panel = document.getElementById(esDia ? "panelEnvioDia" : "panelEnvioRadio");
+      var badge = document.getElementById(esDia ? "countMisionesDia" : "countMisionesProg");
+      if (!cont) return;
+
+      ordenarPorETD(lista);
+      guardarMisiones(modo);
+
+      if (badge && badge.innerText !== String(lista.length)) { badge.innerText = lista.length; pulsar(badge); }
+      actualizarContadoresNav();
+
+      if (!lista.length) {
+        cont.innerHTML = '<div class="vacio">' + (esDia
+          ? 'Sin vuelos de actualización. Planifica a la izquierda y pulsa "Agregar a la Actualización".'
+          : 'No has agregado aeronaves a la orden aún. Planifica a la izquierda y pulsa "Agregar a la Orden".') + '</div>';
+        if (panel) panel.style.display = "none";
+        if (esDia) pintarAvisoDiaAnterior();
+        return;
+      }
+      if (panel) panel.style.display = "flex";
+      cont.innerHTML = lista.map(function(m, i) { return tarjetaVueloHTML(m, i, modo); }).join("");
+      if (esDia) { pintarAvisoDiaAnterior(); actualizarMensajeActualizacion(); }
+      else actualizarMensajeOrden();
+    }
+    function renderListaMisionesS3() { renderListaMisiones("noche"); }
+    function renderListaMisionesDia() { renderListaMisiones("dia"); }
+
+    function pintarAvisoDiaAnterior() {
+      var av = document.getElementById("avisoDiaAnterior");
+      if (!av) return;
+      if (misionesDia.length && fechaMisionesDia && fechaMisionesDia !== claveHoy()) {
+        var p = fechaMisionesDia.split("-");
+        av.innerHTML = '⚠️ Estos vuelos se cargaron el <b>' + p[2] + '/' + p[1] + '/' + p[0] + '</b>. Si ya no aplican, usa <b>Vaciar todo</b> antes de enviar la actualización de hoy.';
+        av.style.display = "block";
+      } else {
+        av.style.display = "none";
+      }
+    }
+
+    function actualizarContadoresNav() {
+      var a = document.getElementById("navCountNoche"), b = document.getElementById("navCountDia");
+      if (a) { a.innerText = misionesS3.length; a.className = "nav-count info" + (misionesS3.length ? " on" : ""); }
+      if (b) { b.innerText = misionesDia.length; b.className = "nav-count purple" + (misionesDia.length ? " on" : ""); }
+    }
+
+    function editarMision(modo, idx) {
+      var m = listaDeModo(modo)[idx];
       if (!m) return;
+      cambiarVista(modo === "dia" ? "actualizacion" : "simulador");
       indiceMisionEnEdicion = idx;
       document.getElementById("simUnidad").value = m.unidad || "";
       document.getElementById("simTarea").value = m.tarea || "";
@@ -863,54 +1344,165 @@
       document.getElementById("simSelAvion").value = avion ? avion.id : "";
       document.getElementById("simETD").value = m.etd || "08:00";
       document.getElementById("simPax").value = m.pax || 0;
-      document.getElementById("simCarga").value = m.carga || "200 lbs";
+      document.getElementById("simCarga").value = m.carga || "";
       document.getElementById("simObsMision").value = m.obs || "";
-      document.getElementById("simInputRuta").value = (m.rutaStr || "").replace(/➔/g, " ");
-      cambiarVista("simulador");
+      document.getElementById("simInputRuta").value = (m.rutaStr || "").replace(/➔/g, " ").replace(/\s+/g, " ").trim();
       calcularSimulacionRapida();
-      var boton = document.querySelector("#simResultado button");
-      if (boton) boton.textContent = "💾 Guardar cambios del vuelo";
-      document.getElementById("simResultado").scrollIntoView({behavior:"smooth",block:"center"});
+      notificar("Editando " + m.matricula + " — guarda los cambios en la vista previa", "info");
+      var res = document.getElementById("simResultado");
+      if (res) res.scrollIntoView({ behavior: "smooth", block: "center" });
     }
+    function editarMisionS3(idx) { editarMision("noche", idx); }
+    function editarMisionDia(idx) { editarMision("dia", idx); }
 
-    function agregarMisionALaOrden() {
-      if (!misionActualTemp) return;
-      if (indiceMisionEnEdicion >= 0) {
-        misionesS3[indiceMisionEnEdicion] = misionActualTemp;
-        indiceMisionEnEdicion = -1;
-      } else {
-        misionesS3.push(misionActualTemp);
-      }
-      guardarMisionesS3();
-      textoOrdenEditadoManualmente = false;
+    function limpiarFormularioVuelo() {
       misionActualTemp = null;
+      indiceMisionEnEdicion = -1;
       document.getElementById("simInputRuta").value = "";
-      document.getElementById("simCarga").value = "200 lbs";
+      document.getElementById("simCarga").value = CARGA_POR_DEFECTO[modoProgramacion];
       document.getElementById("simObsMision").value = "";
       document.getElementById("simResultado").style.display = "none";
       document.getElementById("simUnidad").value = "";
       document.getElementById("simTarea").value = "";
       document.getElementById("simSelAvion").value = "";
-      document.getElementById("simETD").value = "08:00";
+      document.getElementById("simETD").value = modoProgramacion === "dia" ? horaRedondeadaSiguiente() : "08:00";
       document.getElementById("simPax").value = "";
       actualizarSugerenciasObservacion();
-      renderListaMisionesS3();
+      validarFormularioVuelo(null, []);
     }
 
-    function eliminarMisionS3(idx) {
-      misionesS3.splice(idx, 1);
-      guardarMisionesS3();
-      textoOrdenEditadoManualmente = false;
-      renderListaMisionesS3();
+    function agregarMisionALaOrden() {
+      if (!misionActualTemp) return;
+      var modo = modoProgramacion;
+      var lista = listaDeModo(modo);
+      var editando = indiceMisionEnEdicion >= 0;
+      var mat = misionActualTemp.matricula;
+      if (editando) {
+        lista[indiceMisionEnEdicion] = misionActualTemp;
+      } else {
+        lista.push(misionActualTemp);
+      }
+      if (modo === "dia") textoDiaEditadoManualmente = false; else textoOrdenEditadoManualmente = false;
+      limpiarFormularioVuelo();
+      renderListaMisiones(modo);
+      notificar((editando ? "Cambios guardados: " : "Agregado a la " + (modo === "dia" ? "actualización: " : "orden: ")) + mat, "ok");
     }
+
+    function eliminarMision(modo, idx) {
+      var lista = listaDeModo(modo);
+      var m = lista[idx];
+      if (!m) return;
+      if (!confirm("¿Quitar " + m.matricula + " (" + m.etd + ") de la " + (modo === "dia" ? "actualización" : "orden de vuelo") + "?")) return;
+      lista.splice(idx, 1);
+      if (indiceMisionEnEdicion === idx && modoProgramacion === modo) limpiarFormularioVuelo();
+      if (modo === "dia") textoDiaEditadoManualmente = false; else textoOrdenEditadoManualmente = false;
+      renderListaMisiones(modo);
+      notificar("Vuelo " + m.matricula + " retirado", "warn");
+    }
+    function eliminarMisionS3(idx) { eliminarMision("noche", idx); }
+    function eliminarMisionDia(idx) { eliminarMision("dia", idx); }
 
     function limpiarOrdenVuelo() {
+      if (!misionesS3.length) { notificar("La orden de vuelo ya está vacía", "info"); return; }
       if (confirm("¿Vaciar todas las aeronaves de la orden de vuelo?")) {
         misionesS3 = [];
         localStorage.removeItem("BAAV1_MISIONES_S3_PROD");
         textoOrdenEditadoManualmente = false;
         renderListaMisionesS3();
+        notificar("Orden de vuelo vaciada", "warn");
       }
+    }
+    function limpiarActualizacion() {
+      if (!misionesDia.length) { notificar("La actualización ya está vacía", "info"); return; }
+      if (confirm("¿Vaciar todos los vuelos de la actualización del día?")) {
+        misionesDia = [];
+        textoDiaEditadoManualmente = false;
+        guardarMisionesDia();
+        renderListaMisionesDia();
+        notificar("Actualización vaciada", "warn");
+      }
+    }
+
+    // ---------- Actualización: saludo, fecha y texto ----------
+    function saludoSegunHora(d) {
+      var h = (d || new Date()).getHours();
+      if (h >= 5 && h < 12) return "buenos días";
+      if (h >= 12 && h < 19) return "buenas tardes";
+      return "buenas noches";
+    }
+    function saludoActual() { return saludoElegido === "auto" ? saludoSegunHora(new Date()) : saludoElegido; }
+    function pintarSaludoAuto() {
+      var t = document.getElementById("txtSaludoAuto");
+      if (t) t.innerText = saludoElegido === "auto" ? "Ahora: “" + saludoSegunHora(new Date()) + "”" : "Fijado manualmente";
+    }
+    function elegirSaludo(valor) {
+      saludoElegido = valor;
+      var bs = document.querySelectorAll("#segSaludo button");
+      for (var i = 0; i < bs.length; i++) bs[i].className = bs[i].getAttribute("data-saludo") === valor ? "on" : "";
+      if (textoDiaEditadoManualmente && !confirm("Editaste el mensaje a mano. ¿Regenerarlo con el nuevo saludo? (se perderán tus cambios)")) { pintarSaludoAuto(); return; }
+      regenerarMensajeActualizacion();
+    }
+    function horaRedondeadaSiguiente() {
+      var d = new Date(Date.now() + 30 * 60000);
+      var m = d.getMinutes() < 30 ? 30 : 0;
+      if (m === 0) d.setHours(d.getHours() + 1);
+      return pad(d.getHours() % 24) + ":" + pad(m);
+    }
+    function formatearCargaKg(carga) {
+      var txt = String(carga || "").trim();
+      var num = txt.match(/\d+(?:[.,]\d+)?/);
+      if (!num) return "00";
+      var n = parseFloat(num[0].replace(",", "."));
+      var s = (Math.round(n * 10) / 10).toString();
+      return n < 10 && s.indexOf(".") === -1 ? "0" + s : s;
+    }
+
+    function generarTextoActualizacion() {
+      var lista = misionesDia.slice();
+      ordenarPorETD(lista);
+      var hoy = new Date();
+      var n = lista.length;
+      var fechaStr = pad(hoy.getDate()) + " de " + MESES_ES[hoy.getMonth()] + " del " + hoy.getFullYear();
+
+      var txt = "*ACTUALIZACIÓN* \n\n";
+      txt += "Mi Coronel " + saludoActual() + ", para solicitarle su autorización con el fin de programar " +
+             (n === 1 ? "el siguiente vuelo" : "los siguientes vuelos") + " para hoy " + fechaStr + ", así:\n\n";
+
+      for (var i = 0; i < lista.length; i++) {
+        var m = lista[i];
+        var tokensRuta = (m.rutaStr || "").replace(/➔/g, " ").split(/\s+/).filter(Boolean);
+        var rutaFormateada = tokensRuta.map(obtenerNombreCiudad).join(" - ");
+        var paxNum = parseInt(m.pax) || 0;
+        var paxStr = paxNum < 10 ? "0" + paxNum : String(paxNum);
+        var modeloSigla = m.siglaMilitar || obtenerSiglaMilitar(m) || m.modelo;
+        var descripcion = normalizarObservacionConUnidad(m.obs || "Transporte de personal y material", m.unidad);
+
+        txt += "✅Unidad: " + (m.unidad || "PENDIENTE") + "\n";
+        txt += m.matricula.replace("-", " ") + " " + modeloSigla + " *" + m.etd + "*\n";
+        txt += "Ruta: " + rutaFormateada + "\n";
+        txt += descripcion + "\n";
+        txt += "Tarea: " + (m.tarea || "PENDIENTE") + "\n";
+        txt += "Pax: " + paxStr + "\n";
+        txt += "Carga: " + formatearCargaKg(m.carga) + " kg\n\n";
+      }
+
+      txt += "*TOTAL VUELOS A REALIZAR: " + (n < 10 ? "0" + n : String(n)) + "*\n\n";
+      txt += "A su orden permanezco QAP mi coronel.";
+      return txt;
+    }
+
+    function enviarWhatsAppActualizacion() {
+      if (!misionesDia.length) { notificar("Agrega al menos un vuelo a la actualización", "warn"); return; }
+      var campo = document.getElementById("textoActualizacionEditable");
+      var texto = campo && campo.value ? campo.value : generarTextoActualizacion();
+      window.open("https://api.whatsapp.com/send?text=" + encodeURIComponent(texto), "_blank");
+      notificar("Abriendo WhatsApp con la actualización…", "ok");
+    }
+    function copiarTextoActualizacion(boton) {
+      if (!misionesDia.length) { notificar("Agrega al menos un vuelo a la actualización", "warn"); return; }
+      var campo = document.getElementById("textoActualizacionEditable");
+      var texto = campo && campo.value ? campo.value : generarTextoActualizacion();
+      copiarAlPortapapeles(texto, boton, "Actualización copiada — lista para pegar en WhatsApp");
     }
 
     function obtenerNombreCiudad(icao) {
@@ -998,20 +1590,19 @@
     }
 
     function enviarWhatsAppRadioperador() {
-      if (!misionesS3.length) return;
+      if (!misionesS3.length) { notificar("Agrega al menos un vuelo a la orden", "warn"); return; }
       var campoTexto = document.getElementById("textoOrdenEditable");
       var texto = campoTexto ? campoTexto.value : generarTextoOrdenRadioperador();
       var url = "https://api.whatsapp.com/send?text=" + encodeURIComponent(texto);
       window.open(url, "_blank");
+      notificar("Abriendo WhatsApp con la orden de vuelo…", "ok");
     }
 
-    function copiarTextoRadioperador() {
-      if (!misionesS3.length) return;
+    function copiarTextoRadioperador(boton) {
+      if (!misionesS3.length) { notificar("Agrega al menos un vuelo a la orden", "warn"); return; }
       var campoTexto = document.getElementById("textoOrdenEditable");
       var texto = campoTexto ? campoTexto.value : generarTextoOrdenRadioperador();
-      navigator.clipboard.writeText(texto).then(function() {
-        alert("✅ Orden de vuelo copiada al portapapeles lista para pegar en WhatsApp.");
-      });
+      copiarAlPortapapeles(texto, boton, "Orden de vuelo copiada — lista para pegar en WhatsApp");
     }
 
     function calcularSimulacionRapida() {
@@ -1023,15 +1614,19 @@
       var obsVal = (document.getElementById("simObsMision") ? normalizarObservacionConUnidad(document.getElementById("simObsMision").value.trim(), document.getElementById("simUnidad").value) : "");
       var contRes = document.getElementById("simResultado");
 
+      var avionSel = selAvionId ? flota.find(function(x) { return x.id === selAvionId; }) : null;
+      var spSel = avionSel ? (CONFIG[avionSel.tipoSpecs] || { nombre: avionSel.modelo, velKT: 220, maxPax: 8 }) : null;
+      var validacion = validarFormularioVuelo(spSel, []);
+
       if (!selAvionId || !rawRuta) {
         contRes.style.display = "none";
         misionActualTemp = null;
         return;
       }
 
-      var avion = flota.find(function(x) { return x.id === selAvionId; });
+      var avion = avionSel;
       if (!avion) return;
-      var sp = CONFIG[avion.tipoSpecs] || { nombre: avion.modelo, velKT: 220, maxPax: 8 };
+      var sp = spSel;
 
       var tokens = rawRuta.toUpperCase().replace(/[-,;]/g, " ").split(/\s+/).filter(Boolean);
       if (tokens.length < 2) {
@@ -1110,10 +1705,10 @@
       var htmlTramos = "";
       for (var j = 0; j < tramos.length; j++) {
         var tr = tramos[j];
-        htmlTramos += '<div style="display:flex; justify-content:space-between; align-items:center; background:#0f172a; padding:8px 12px; border-radius:6px; margin-top:6px; border:1px solid #1e293b;">' +
+        htmlTramos += '<div style="display:flex; justify-content:space-between; align-items:center; background:#0b1324; padding:9px 12px; border-radius:10px; margin-top:6px; border:1px solid var(--border);">' +
                         '<div>' +
-                          '<div style="font-weight:900; font-size:12px; color:#38bdf8;">' + tr.de + ' ➔ ' + tr.a + '</div>' +
-                          '<div style="font-size:10px; color:#94a3b8;">' + tr.nomOrig + ' a ' + tr.nomDest + ' (' + tr.dist + ' NM)</div>' +
+                          '<div style="font-weight:900; font-size:12.5px; color:#7dd3fc; font-family:ui-monospace,Menlo,monospace;">' + tr.de + ' ➔ ' + tr.a + '</div>' +
+                          '<div style="font-size:11px; color:var(--muted);">' + escHTML(tr.nomOrig) + ' a ' + escHTML(tr.nomDest) + ' (' + tr.dist + ' NM)</div>' +
                         '</div>' +
                         '<div style="text-align:right;">' +
                           '<div style="font-weight:900; font-size:12px; color:#f1f5f9;">' + tr.hSal + ' - ' + tr.hLleg + '</div>' +
@@ -1123,36 +1718,45 @@
       }
 
       contRes.innerHTML =
-        '<div style="border-bottom:1px solid #334155; padding-bottom:8px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">' +
-          '<div>' +
-            '<div style="font-size:11px; color:#94a3b8; font-weight:700;">PLAN CALCULADO</div>' +
-            '<div style="font-size:14px; font-weight:900; color:#f8fafc;">' + tokens.join(" ➔ ") + '</div>' +
+        '<div style="border-bottom:1px solid var(--border); padding-bottom:10px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; gap:8px;">' +
+          '<div style="min-width:0;">' +
+            '<div class="lbl" style="color:' + (modoProgramacion === "dia" ? "#d8b4fe" : "#7dd3fc") + ';">' + (modoProgramacion === "dia" ? "⚡ Vista previa · actualización de hoy" : "🌙 Vista previa · vuelo de mañana") + '</div>' +
+            '<div style="font-size:15px; font-weight:900; color:var(--text); font-family:ui-monospace,Menlo,monospace; margin-top:3px;">' + escHTML(tokens.join(" ➔ ")) + '</div>' +
           '</div>' +
           '<div style="text-align:right;">' +
             '<div style="font-size:10px; color:#94a3b8;">TIEMPO TOTAL</div>' +
-            '<div style="font-size:16px; font-weight:900; color:#34d399;">' + totalHorasMision.toFixed(1) + ' h</div>' +
+            '<div style="font-size:22px; font-weight:900; color:#4ade80;">' + totalHorasMision.toFixed(1) + ' h</div>' +
           '</div>' +
         '</div>' +
-        (obsVal ? '<div style="font-size:11px; color:#fbbf24; background:rgba(245,158,11,0.1); border-left:2px solid #f59e0b; padding:6px 10px; border-radius:4px; margin-bottom:8px;"><b>Motivo:</b> ' + obsVal + '</div>' : '') +
+        (obsVal ? '<div style="font-size:11px; color:#fbbf24; background:rgba(245,158,11,0.1); border-left:2px solid #f59e0b; padding:6px 10px; border-radius:4px; margin-bottom:8px;"><b>Motivo:</b> ' + escHTML(obsVal) + '</div>' : '') +
+        (validacion.faltan.length ? '<div style="background:rgba(245,158,11,0.12); border-left:3px solid var(--warn); padding:7px 10px; border-radius:6px; font-size:11.5px; color:#fde68a; margin-top:6px;">⚠️ <b>Falta:</b> ' + validacion.faltan.join(" y ") + ' — en el mensaje saldrá como PENDIENTE.</div>' : '') +
+        (validacion.desconocidos.length ? '<div style="background:rgba(244,63,94,0.12); border-left:3px solid var(--danger); padding:7px 10px; border-radius:6px; font-size:11.5px; color:#fda4af; margin-top:6px;">⚠️ <b>Código no reconocido:</b> ' + escHTML(validacion.desconocidos.join(", ")) + ' — distancia estimada en 120 NM.</div>' : '') +
         htmlTramos +
         alertaPax +
         alertaCupo +
         '<div style="margin-top:10px; display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; font-size:11px; color:#94a3b8; background:#0f172a; padding:8px 10px; border-radius:6px; margin-bottom:10px;">' +
           '<span>Distancia: <b style="color:#f1f5f9;">' + distTotalNM + ' NM</b></span>' +
           '<span>PAX: <b style="color:#f1f5f9;">' + paxVal + '</b></span>' +
-          (cargaVal ? '<span>Carga: <b style="color:#f1f5f9;">' + cargaVal + '</b></span>' : '') +
+          (cargaVal ? '<span>Carga: <b style="color:#f1f5f9;">' + escHTML(cargaVal) + '</b></span>' : '') +
           '<span>Aeronave: <b style="color:#f1f5f9;">' + avion.matricula + '</b></span>' +
         '</div>' +
-        '<button onclick="agregarMisionALaOrden()" style="width:100%; background:#38bdf8; border:none; color:#000; font-weight:900; padding:11px; border-radius:8px; cursor:pointer; font-size:12px; text-transform:uppercase;">' + (indiceMisionEnEdicion >= 0 ? '💾 Guardar cambios del vuelo' : '➕ Agregar a la Orden de Vuelo') + '</button>';
+        '<div style="display:flex; gap:8px;">' +
+          '<button onclick="agregarMisionALaOrden()" class="btn ' + (modoProgramacion === "dia" ? "btn-accent" : "btn-info") + '" title="Atajo: Ctrl + Enter">' +
+            (indiceMisionEnEdicion >= 0 ? '💾 Guardar cambios del vuelo' : (modoProgramacion === "dia" ? '➕ Agregar a la Actualización' : '➕ Agregar a la Orden de Vuelo')) + '</button>' +
+          (indiceMisionEnEdicion >= 0 ? '<button onclick="limpiarFormularioVuelo(); notificar(\'Edición cancelada\', \'info\')" class="btn-outline" style="flex-shrink:0; padding:0 14px;">Cancelar</button>' : '') +
+        '</div>';
 
       contRes.style.display = "block";
+      contRes.className = "card " + (modoProgramacion === "dia" ? "card-accent-purple" : "card-accent-info");
     }
 
     function pad(n) { return n < 10 ? "0" + n : n; }
 
+    var vistaActual = "flota";
     function cambiarVista(vista) {
-      var tabs = ["flota", "simulador", "radar"];
-      var mapViews = { "flota": "viewFlota", "simulador": "viewSimulador", "radar": "viewRadar" };
+      var tabs = ["flota", "simulador", "actualizacion", "radar"];
+      var mapViews = { "flota": "viewFlota", "simulador": "viewSimulador", "actualizacion": "viewActualizacion", "radar": "viewRadar" };
+      if (!mapViews[vista]) vista = "flota";
       for (var i = 0; i < tabs.length; i++) {
         var t = tabs[i];
         document.getElementById(mapViews[t]).className = "tab-content" + (t === vista ? " active" : "");
@@ -1160,12 +1764,57 @@
       var btns = document.querySelectorAll("nav .nav-btn");
       for (var j = 0; j < btns.length; j++) {
         btns[j].className = "nav-btn" + (tabs[j] === vista ? " active" : "");
+        btns[j].setAttribute("aria-current", tabs[j] === vista ? "page" : "false");
       }
-      if (vista === "simulador") poblarSelectorSimulador();
+      if (vista === "simulador" || vista === "actualizacion") activarModoProgramacion(vista === "actualizacion" ? "dia" : "noche");
       if (window.RadarEJC) {
         if (vista === "radar") window.RadarEJC.mostrar(); else window.RadarEJC.ocultar();
       }
+      if (vista !== vistaActual) window.scrollTo({ top: 0, behavior: "smooth" });
+      vistaActual = vista;
     }
+
+    // El formulario de vuelo es UNO SOLO: se mueve entre Programación (noche) y Actualización (día)
+    function activarModoProgramacion(modo) {
+      var bloque = document.getElementById("bloqueFormulario");
+      var destino = document.getElementById(modo === "dia" ? "slotFormDia" : "slotFormNoche");
+      if (bloque && destino && bloque.parentNode !== destino) destino.appendChild(bloque);
+      var cambio = modo !== modoProgramacion;
+      modoProgramacion = modo;
+
+      var banner = document.getElementById("modoBanner");
+      if (banner) banner.className = "modo-banner " + modo;
+      var ico = document.getElementById("modoBannerIco"), tit = document.getElementById("modoBannerTitulo"), sub = document.getElementById("modoBannerSub");
+      if (ico) ico.innerText = modo === "dia" ? "⚡" : "🌙";
+      if (tit) tit.innerText = modo === "dia" ? "Actualización del día" : "Programación de la noche";
+      if (sub) sub.innerText = modo === "dia" ? "Vuelos sobre la marcha para HOY · mensaje *ACTUALIZACIÓN* independiente" : "Vuelos para mañana · se agregan a la orden consolidada";
+      var card = document.getElementById("cardFormulario");
+      if (card) card.className = "card " + (modo === "dia" ? "card-accent-purple" : "card-accent-info");
+      var lblCarga = document.getElementById("lblCarga");
+      if (lblCarga) lblCarga.innerText = modo === "dia" ? "6. Carga transportada (kg)" : "6. Carga transportada";
+      var carga = document.getElementById("simCarga");
+      if (carga) carga.placeholder = modo === "dia" ? "Ej: 150 (se envía como “150 kg”)" : "Ej: 150 kg repuestos, valijas, etc.";
+
+      poblarSelectorSimulador();
+      if (cambio) {
+        // Al cambiar de modo se descarta cualquier edición a medias del otro modo
+        limpiarFormularioVuelo();
+      }
+      if (modo === "dia") { pintarSaludoAuto(); pintarAvisoDiaAnterior(); }
+      calcularSimulacionRapida();
+    }
+
+    // Atajos de teclado: Alt+1..4 cambia de sección · Ctrl/Cmd+Enter agrega el vuelo de la vista previa
+    document.addEventListener("keydown", function(e) {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && /^[1-4]$/.test(e.key)) {
+        e.preventDefault();
+        cambiarVista(["flota", "simulador", "actualizacion", "radar"][parseInt(e.key) - 1]);
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && (vistaActual === "simulador" || vistaActual === "actualizacion")) {
+        if (misionActualTemp) { e.preventDefault(); agregarMisionALaOrden(); }
+        else notificar("Completa aeronave y ruta para agregar el vuelo", "warn");
+      }
+    });
 
     // IMPORTADOR EXCEL AUTOMÁTICO CON NORMALIZACIÓN
     function importarParteExcel(event) {
@@ -1274,10 +1923,10 @@
           guardarDatos();
           event.target.value = "";
           guardarEnNube(flota).then(function() {
-            alert("✅ Parte diario actualizado con éxito.\n☁️ Sincronizado en la nube para todos los dispositivos.");
+            notificar("Parte diario actualizado: " + actualizados + " aeronave(s).\n☁️ Sincronizado en la nube para todos los dispositivos.", actualizados ? "ok" : "warn");
           });
         } catch(err) {
-          alert("Error al procesar el archivo Excel: " + err.message);
+          notificar("Error al procesar el archivo Excel: " + err.message, "err");
         }
       };
       reader.readAsArrayBuffer(file);
@@ -1286,9 +1935,16 @@
     document.addEventListener("DOMContentLoaded", function() {
       renderFlota();
       renderListaMisionesS3();
+      renderListaMisionesDia();
       poblarSelectorSimulador();
       actualizarSugerenciasObservacion();
       regenerarMensajeOrden();
+      validarFormularioVuelo(null, []);
+      // Refresca el saludo automático de la actualización cada minuto
+      setInterval(function() {
+        pintarSaludoAuto();
+        if (misionesDia.length && !textoDiaEditadoManualmente && saludoElegido === "auto") regenerarMensajeActualizacion();
+      }, 60000);
 
       // Sincronizar de inmediato con Firebase
       sincronizarDesdeNube(false);
