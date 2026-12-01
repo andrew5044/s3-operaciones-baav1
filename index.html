@@ -191,47 +191,17 @@
     </div>
   </div>
 
-  <!-- PESTAÑA 3: RAMPA (SOLO ACTIVAS FUERA DE BAMAV-1) -->
-  <div id="viewRampa" class="tab-content">
-    <div class="card" style="border-top:3px solid #f59e0b;">
-      <div style="font-size:12px; font-weight:900; color:#f59e0b; text-transform:uppercase; margin-bottom:8px;">SELECCIONAR AERONAVE PARA DESCUENTO</div>
-      <div id="selectorRampa" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); gap:6px; margin-bottom:12px;"></div>
-
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px;">
-        <div>
-          <label style="font-size:10px; color:#94a3b8; text-transform:uppercase; font-weight:700;">Horas a descontar</label>
-          <div style="display:flex; gap:4px; margin-top:4px;">
-            <button onclick="ajustarHoras(-0.5)" class="btn-outline">-0.5</button>
-            <input type="number" id="rampaHoras" value="1.5" step="0.1" style="width:100%; background:#0f172a; border:1px solid #334155; color:#f1f5f9; text-align:center; font-weight:900; border-radius:6px; padding:6px;">
-            <button onclick="ajustarHoras(0.5)" class="btn-outline">+0.5</button>
-          </div>
-        </div>
-        <div>
-          <label style="font-size:10px; color:#94a3b8; text-transform:uppercase; font-weight:700;">Misión / Ruta</label>
-          <input type="text" id="rampaRuta" value="Vuelo de Operaciones" style="width:100%; background:#0f172a; border:1px solid #334155; color:#f1f5f9; border-radius:6px; padding:8px; font-size:12px; margin-top:4px;">
-        </div>
-      </div>
-      <button onclick="descontarHoras()" style="width:100%; background:#10b981; border:none; color:#000; font-weight:900; padding:12px; border-radius:8px; cursor:pointer; font-size:13px; text-transform:uppercase;">⚡ Registrar Horas Voladas</button>
-    </div>
-
-    <div class="card">
-      <div style="font-size:11px; font-weight:900; color:#94a3b8; text-transform:uppercase; margin-bottom:8px;">HISTORIAL RECIENTE DE OPERACIONES</div>
-      <div id="listaHistorial"></div>
-    </div>
-  </div>
-
-  <!-- PESTAÑA 4: RADAR FLOTA EJC (RASTREO AÉREO EN VIVO) — contenido generado por radar.js -->
+  <!-- PESTAÑA 3: RADAR FLOTA EJC (RASTREO AÉREO EN VIVO) — contenido generado por radar.js -->
   <div id="viewRadar" class="tab-content"></div>
 
   <nav>
     <button class="nav-btn active" onclick="cambiarVista('flota')">✈️<span>Flota & Horas</span></button>
     <button class="nav-btn" onclick="cambiarVista('simulador')">⚡<span>Programación S-3</span></button>
-    <button class="nav-btn" onclick="cambiarVista('rampa')">⏱️<span>Rampa</span></button>
     <button class="nav-btn" onclick="cambiarVista('radar')">📡<span>Radar Flota EJC</span></button>
   </nav>
 
   <script>
-    var AEROPUERTOS = {"SKAD": {"nombre": "Acandí", "lat": 8.4981, "lon": -77.2739}, "SKAG": {"nombre": "Aguachica", "lat": 8.246, "lon": -73.581}, "SKAP": {"nombre": "Apiay", "lat": 4.0761, "lon": -73.5627}, "SKAC": {"nombre": "Araracuara", "lat": 0.6007, "lon": -72.3981}, "SKUC": {"nombre": "Arauca", "lat": 7.0689, "lon": -70.737}, "SKAR": {"nombre": "Armenia", "lat": 4.4518, "lon": -75.7662}, "SKBS": {"nombre": "Bahía Solano", "lat": 6.2031, "lon": -77.395}, "SKEJ": {"nombre": "Barrancabermeja", "lat": 7.0244, "lon": -73.8068}, "SKBM": {"nombre": "Barranco Minas", "lat": 3.4906, "lon": -69.81}, "SKBQ": {"nombre": "Barranquilla", "lat": 10.8886, "lon": -74.7818}, "SKBO": {"nombre": "Bogotá", "lat": 4.7014, "lon": -74.147}, "SKBG": {"nombre": "Bucaramanga", "lat": 7.1266, "lon": -73.1848}, "SKBU": {"nombre": "Buenaventura", "lat": 3.8196, "lon": -76.9899}, "SKBN": {"nombre": "Buenavista", "lat": 10.886, "lon": -72.901}, "SKCL": {"nombre": "Cali", "lat": 3.5431, "lon": -76.3817}, "SKCA": {"nombre": "Carimagua", "lat": 4.5647, "lon": -71.335}, "SKCG": {"nombre": "Cartagena", "lat": 10.4425, "lon": -75.5131}, "SKCR": {"nombre": "Carurú", "lat": 1.025, "lon": -71.3142}, "SKCD": {"nombre": "Condoto", "lat": 5.0717, "lon": -76.6806}, "SKCO": {"nombre": "Tumaco", "lat": 1.815, "lon": -78.75}, "SKCC": {"nombre": "Cúcuta", "lat": 7.9275, "lon": -72.5117}, "SKCP": {"nombre": "Capiitanejo", "lat": 6.5275, "lon": -72.6958}, "SKCV": {"nombre": "Coveñas", "lat": 9.4011, "lon": -75.6983}, "SKCH": {"nombre": "Chigorodó", "lat": 7.6444, "lon": -76.6436}, "SKEB": {"nombre": "El Bagre", "lat": 7.5975, "lon": -74.8094}, "SKBC": {"nombre": "El Banco", "lat": 9.0264, "lon": -73.9744}, "SKFL": {"nombre": "Florencia", "lat": 1.5892, "lon": -75.5642}, "SKGI": {"nombre": "Girardot", "lat": 4.2764, "lon": -74.7967}, "SKGB": {"nombre": "Guabito", "lat": 3.4667, "lon": -76.5}, "SKGL": {"nombre": "Guapi", "lat": 2.57, "lon": -77.8978}, "SKIB": {"nombre": "Ibagué", "lat": 4.4214, "lon": -75.1333}, "SKIP": {"nombre": "Ipiales", "lat": 0.8622, "lon": -77.6719}, "SKLA": {"nombre": "La Chorrera", "lat": -1.455, "lon": -72.7919}, "SKLC": {"nombre": "La Macarena", "lat": 2.1794, "lon": -73.7881}, "SKLP": {"nombre": "La Pedrera", "lat": -1.3039, "lon": -69.4975}, "SKLR": {"nombre": "Larandia", "lat": 1.4783, "lon": -75.4853}, "SKLT": {"nombre": "Leticia", "lat": -4.1944, "lon": -69.9431}, "SKMD": {"nombre": "Medellín", "lat": 6.2204, "lon": -75.5904}, "SKRG": {"nombre": "Rionegro", "lat": 6.1645, "lon": -75.423}, "SKMR": {"nombre": "Montería", "lat": 8.8244, "lon": -75.8278}, "SKMU": {"nombre": "Mitú", "lat": 1.2535, "lon": -70.2341}, "SKNV": {"nombre": "Neiva", "lat": 2.9502, "lon": -75.294}, "SKOC": {"nombre": "Ocaña", "lat": 8.3147, "lon": -73.3589}, "SKOT": {"nombre": "Otú", "lat": 7.0108, "lon": -74.7156}, "SKPS": {"nombre": "Pasto", "lat": 1.3964, "lon": -77.2911}, "SKPZ": {"nombre": "Paz de Ariporo", "lat": 5.877, "lon": -71.8863}, "SKPE": {"nombre": "Pereira", "lat": 4.8125, "lon": -75.7397}, "SKPI": {"nombre": "Pitalito", "lat": 1.8569, "lon": -76.0858}, "SKPP": {"nombre": "Popayán", "lat": 2.4544, "lon": -76.6098}, "SKPC": {"nombre": "Puerto Carreño", "lat": 6.1851, "lon": -67.4926}, "SKPD": {"nombre": "Inírida", "lat": 3.8528, "lon": -67.9039}, "SKIN": {"nombre": "Inírida", "lat": 3.8528, "lon": -67.9039}, "SKLG": {"nombre": "Puerto Leguízamo", "lat": -0.182, "lon": -74.7712}, "SKUI": {"nombre": "Quibdó", "lat": 5.6908, "lon": -76.6414}, "SKRH": {"nombre": "Riohacha", "lat": 11.5262, "lon": -72.9267}, "SKSJ": {"nombre": "San José del Guaviare", "lat": 2.5767, "lon": -72.6397}, "SKSP": {"nombre": "San Pedro de Urabá", "lat": 8.2817, "lon": -76.3769}, "SKSA": {"nombre": "Saravena", "lat": 6.9504, "lon": -71.8562}, "SKSM": {"nombre": "Santa Marta", "lat": 11.1197, "lon": -74.2306}, "SKTM": {"nombre": "Tame", "lat": 6.451, "lon": -71.7601}, "SKTI": {"nombre": "Tolemaida", "lat": 4.2447, "lon": -74.6499}, "SKTL": {"nombre": "Tolemaida", "lat": 4.2447, "lon": -74.6499}, "SKTQ": {"nombre": "Tres Esquinas", "lat": 0.7492, "lon": -75.2333}, "SKSR": {"nombre": "Tres Esquinas", "lat": 0.7492, "lon": -75.2333}, "SKTU": {"nombre": "Turbo", "lat": 8.0772, "lon": -76.7289}, "SKQU": {"nombre": "Mariquita", "lat": 5.2133, "lon": -74.8833}, "SKUR": {"nombre": "Urrao", "lat": 6.3197, "lon": -76.1367}, "SKVP": {"nombre": "Valledupar", "lat": 10.4351, "lon": -73.2494}, "SKVV": {"nombre": "Villavicencio", "lat": 4.1684, "lon": -73.6147}, "SKYP": {"nombre": "Yopal", "lat": 5.3191, "lon": -72.3842}};
+    var AEROPUERTOS = {"SKAD": {"nombre": "Acandí", "lat": 8.4978, "lon": -77.2741}, "SKAG": {"nombre": "Aguachica", "lat": 8.247, "lon": -73.5814}, "SKAP": {"nombre": "Apiay", "lat": 4.0761, "lon": -73.5627}, "SKAC": {"nombre": "Araracuara", "lat": -0.6009, "lon": -72.398}, "SKUC": {"nombre": "Arauca", "lat": 7.0689, "lon": -70.7369}, "SKAR": {"nombre": "Armenia", "lat": 4.4528, "lon": -75.7664}, "SKBS": {"nombre": "Bahía Solano", "lat": 6.2029, "lon": -77.3947}, "SKEJ": {"nombre": "Barrancabermeja", "lat": 7.0243, "lon": -73.8068}, "SKBM": {"nombre": "Barranco Minas", "lat": 3.4907, "lon": -69.8082}, "SKBQ": {"nombre": "Barranquilla", "lat": 10.8896, "lon": -74.7808}, "SKBO": {"nombre": "Bogotá", "lat": 4.7016, "lon": -74.1469}, "SKBG": {"nombre": "Bucaramanga", "lat": 7.1265, "lon": -73.1848}, "SKBU": {"nombre": "Buenaventura", "lat": 3.8196, "lon": -76.9898}, "SKBN": {"nombre": "Buenavista", "lat": 10.8879, "lon": -72.9004}, "SKCL": {"nombre": "Cali", "lat": 3.5427, "lon": -76.3819}, "SKLC": {"nombre": "Carepa", "lat": 7.812, "lon": -76.7164}, "SKCI": {"nombre": "Carimagua", "lat": 4.5642, "lon": -71.3364}, "SKCG": {"nombre": "Cartagena", "lat": 10.4424, "lon": -75.513}, "SKGO": {"nombre": "Cartago", "lat": 4.7582, "lon": -75.9557}, "SKCU": {"nombre": "Caucasia", "lat": 7.9685, "lon": -75.1985}, "SKHA": {"nombre": "Chaparral", "lat": 3.7243, "lon": -75.4658}, "SKGY": {"nombre": "Chía", "lat": 4.8123, "lon": -74.0649}, "SKBR": {"nombre": "Ciénaga de Oro", "lat": 8.8853, "lon": -75.6822}, "SKCM": {"nombre": "Cimitarra", "lat": 6.3675, "lon": -73.9707}, "SKCD": {"nombre": "Condoto", "lat": 5.072, "lon": -76.6764}, "SKCZ": {"nombre": "Corozal", "lat": 9.3327, "lon": -75.2856}, "SKCV": {"nombre": "Coveñas", "lat": 9.4009, "lon": -75.6913}, "SKCN": {"nombre": "Cravo Norte", "lat": 6.3164, "lon": -70.2114}, "SKCC": {"nombre": "Cúcuta", "lat": 7.9276, "lon": -72.5115}, "SKUM": {"nombre": "Cumaribo", "lat": 4.4483, "lon": -69.7807}, "SKBC": {"nombre": "El Banco", "lat": 9.0455, "lon": -73.9749}, "SKYP": {"nombre": "Yopal", "lat": 5.3191, "lon": -72.384}, "SKFL": {"nombre": "Florencia", "lat": 1.5892, "lon": -75.5644}, "SKGI": {"nombre": "Girardot", "lat": 4.2762, "lon": -74.7967}, "SKGB": {"nombre": "Guabito", "lat": 3.459, "lon": -76.4966}, "SKGP": {"nombre": "Guapi", "lat": 2.5701, "lon": -77.898}, "SKIB": {"nombre": "Ibagué", "lat": 4.4216, "lon": -75.1333}, "SKIP": {"nombre": "Ipiales", "lat": 0.8619, "lon": -77.6718}, "SKLB": {"nombre": "La Jagua de Ibirico", "lat": 9.5878, "lon": -73.4553}, "SKJC": {"nombre": "Juanchaco", "lat": 3.934, "lon": -77.3615}, "SKGA": {"nombre": "La Gaviota", "lat": 4.5505, "lon": -70.9254}, "SKNA": {"nombre": "La Macarena", "lat": 2.1757, "lon": -73.7867}, "SKLM": {"nombre": "La Mina", "lat": 11.2325, "lon": -72.4901}, "SKLR": {"nombre": "Larandia", "lat": 1.4544, "lon": -75.4754}, "SKLT": {"nombre": "Leticia", "lat": -4.1911, "lon": -69.942}, "SKMA": {"nombre": "Madrid", "lat": 4.728, "lon": -74.2756}, "SKMG": {"nombre": "Magangué", "lat": 9.2847, "lon": -74.8461}, "SKMJ": {"nombre": "Maicao", "lat": 11.3899, "lon": -72.2392}, "SKMZ": {"nombre": "Manizales", "lat": 5.0296, "lon": -75.4647}, "SKQU": {"nombre": "Mariquita", "lat": 5.2126, "lon": -74.8836}, "SKMD": {"nombre": "Medellín", "lat": 6.2197, "lon": -75.5906}, "SKME": {"nombre": "Melgar", "lat": 4.2164, "lon": -74.635}, "SKMF": {"nombre": "Miraflores", "lat": 1.35, "lon": -71.9444}, "SKMU": {"nombre": "Mitú", "lat": 1.2537, "lon": -70.2339}, "SKMP": {"nombre": "Mompós", "lat": 9.2583, "lon": -74.4384}, "SKMR": {"nombre": "Montería", "lat": 8.8237, "lon": -75.8258}, "SKMO": {"nombre": "Morelia", "lat": 3.7505, "lon": -71.4561}, "SKNV": {"nombre": "Neiva", "lat": 2.9501, "lon": -75.294}, "SKNQ": {"nombre": "Nuquí", "lat": 5.7103, "lon": -77.2619}, "SKOC": {"nombre": "Ocaña", "lat": 8.3151, "lon": -73.3583}, "SKOE": {"nombre": "Orocué", "lat": 4.7904, "lon": -71.3482}, "SKPA": {"nombre": "Paipa", "lat": 5.7645, "lon": -73.1054}, "SKPQ": {"nombre": "Palanquero", "lat": 5.4836, "lon": -74.6574}, "SKPS": {"nombre": "Pasto", "lat": 1.3967, "lon": -77.2909}, "SKPZ": {"nombre": "Paz de Ariporo", "lat": 5.8761, "lon": -71.8867}, "SKPE": {"nombre": "Pereira", "lat": 4.8127, "lon": -75.7395}, "SKPI": {"nombre": "Pitalito", "lat": 1.8578, "lon": -76.0857}, "SKPP": {"nombre": "Popayán", "lat": 2.4544, "lon": -76.6093}, "SKPV": {"nombre": "Providencia", "lat": 13.3575, "lon": -81.358}, "SKAS": {"nombre": "Puerto Asís", "lat": 0.5052, "lon": -76.5008}, "SKPB": {"nombre": "Puerto Bolívar", "lat": 12.2215, "lon": -71.9848}, "SKPC": {"nombre": "Puerto Carreño", "lat": 6.1847, "lon": -67.4932}, "SKPG": {"nombre": "Puerto Gaitán", "lat": 4.3044, "lon": -72.0844}, "SKPD": {"nombre": "Puerto Inírida", "lat": 3.8535, "lon": -67.9062}, "SKLG": {"nombre": "Puerto Leguízamo", "lat": -0.1823, "lon": -74.7708}, "SKUI": {"nombre": "Quibdó", "lat": 5.6908, "lon": -76.6412}, "SKRH": {"nombre": "Riohacha", "lat": 11.5262, "lon": -72.926}, "SKRG": {"nombre": "Rionegro", "lat": 6.1645, "lon": -75.4231}, "SKRU": {"nombre": "Sabana de Torres", "lat": 7.3832, "lon": -73.5054}, "SKSP": {"nombre": "San Andrés", "lat": 12.5836, "lon": -81.7112}, "SKSJ": {"nombre": "San José del Guaviare", "lat": 2.5797, "lon": -72.6394}, "SKSV": {"nombre": "San Vicente del Caguán", "lat": 2.1522, "lon": -74.7663}, "SKSM": {"nombre": "Santa Marta", "lat": 11.1196, "lon": -74.2306}, "SKSA": {"nombre": "Saravena", "lat": 6.9519, "lon": -71.8572}, "SKSO": {"nombre": "Sogamoso", "lat": 5.6773, "lon": -72.9703}, "SKTM": {"nombre": "Tame", "lat": 6.4511, "lon": -71.7603}, "SKTR": {"nombre": "Taraira", "lat": -0.5678, "lon": -69.6388}, "SKTB": {"nombre": "Tibú", "lat": 8.6315, "lon": -72.7304}, "SKTI": {"nombre": "Tolemaida", "lat": 4.2448, "lon": -74.6499}, "SKTL": {"nombre": "Tolú", "lat": 9.5094, "lon": -75.5854}, "SKTQ": {"nombre": "Tres Esquinas", "lat": 0.7459, "lon": -75.234}, "SKTD": {"nombre": "Trinidad", "lat": 5.4328, "lon": -71.6625}, "SKCO": {"nombre": "Tumaco", "lat": 1.8144, "lon": -78.7492}, "SKVP": {"nombre": "Valledupar", "lat": 10.435, "lon": -73.2495}, "SKVG": {"nombre": "Villa Garzón", "lat": 0.9788, "lon": -76.6056}, "SKVN": {"nombre": "Villanueva", "lat": 4.6247, "lon": -72.9469}, "SKVV": {"nombre": "Villavicencio", "lat": 4.1679, "lon": -73.6138}};
 
     function distanciaNM(lat1, lon1, lat2, lon2) {
       var R = 3440.065;
@@ -301,8 +271,6 @@
     var datosGuardados = null;
     try { datosGuardados = JSON.parse(localStorage.getItem(CLAVE_STORE)); } catch(e) {}
     var flota = (datosGuardados && Array.isArray(datosGuardados) && datosGuardados.length > 0) ? datosGuardados : FLOTA_DEFAULT;
-    var avionSeleccionado = null;
-    var historial = JSON.parse(localStorage.getItem("BAAV1_HIST_PROD_1")) || [];
     var hangarOculto = false;
 
     // --- CAPA DE SEGURIDAD Y RESPALDOS INMUTABLES ---
@@ -370,7 +338,6 @@
             flota = arr;
             try { localStorage.setItem(CLAVE_STORE, JSON.stringify(flota)); } catch(e) {}
             renderFlota();
-            renderRampa();
             poblarSelectorSimulador();
             actualizarBadgeNube("☁️ NUBE: " + formatearHoraCorta(), "pill-green");
           } else {
@@ -386,13 +353,12 @@
           if (backup && backup.length >= 20) {
             flota = backup;
             renderFlota();
-            renderRampa();
           }
           actualizarBadgeNube("LOCAL (OFFLINE)", "pill-amber");
         });
     }
 
-    // Subir a Firebase cuando cargas el Excel, mueves aeronaves, editas fechas o descuentas horas en Rampa
+    // Subir a Firebase cuando cargas el Excel, mueves aeronaves, o editas fechas
     function guardarEnNube(datosFlota, silencioso) {
       // Bloqueo de seguridad: Si la flota viene vacía o incompleta, abortar para no borrar datos
       if (!datosFlota || !Array.isArray(datosFlota) || datosFlota.length < 20) {
@@ -425,10 +391,8 @@
     function guardarDatos() {
       try {
         localStorage.setItem(CLAVE_STORE, JSON.stringify(flota));
-        localStorage.setItem("BAAV1_HIST_PROD_1", JSON.stringify(historial));
       } catch(e) {}
       renderFlota();
-      renderRampa();
       poblarSelectorSimulador();
     }
 
@@ -1186,84 +1150,9 @@
 
     function pad(n) { return n < 10 ? "0" + n : n; }
 
-    // RAMPA (SOLO ACTIVAS)
-    function renderRampa() {
-      var cont = document.getElementById("selectorRampa");
-      if (!cont) return;
-      cont.innerHTML = "";
-
-      for (var i = 0; i < flota.length; i++) {
-        var a = flota[i];
-        if (esDeBAMAV1(a)) continue; // EXCLUIR BAMAV-1
-
-        (function(avion) {
-          var sp = CONFIG[avion.tipoSpecs] || { nombre: avion.modelo };
-          var b = document.createElement("button");
-          b.className = "btn-outline";
-          b.style.cssText = "padding:10px; text-align:left; border-radius:10px; cursor:pointer;" + (avionSeleccionado === avion.id ? " border-color:#f59e0b; background:#1e293b;" : "");
-          b.onclick = function() { avionSeleccionado = avion.id; renderRampa(); };
-          b.innerHTML = "<div style=\"font-weight:900; font-size:13px; color:#f1f5f9;\">" + avion.matricula + "</div>" +
-                        "<div style=\"font-size:10px; color:#94a3b8;\">" + sp.nombre + " • <span style=\"color:#38bdf8;\">" + avion.pernocta + "</span></div>";
-          cont.appendChild(b);
-        })(a);
-      }
-    }
-
-    function ajustarHoras(delta) {
-      var el = document.getElementById("rampaHoras");
-      el.value = Math.max(0.1, parseFloat(el.value) + delta).toFixed(1);
-    }
-
-    function descontarHoras() {
-      var a = null;
-      for (var i = 0; i < flota.length; i++) {
-        if (flota[i].id === avionSeleccionado || flota[i].matricula === avionSeleccionado) { a = flota[i]; break; }
-      }
-      var h = parseFloat(String(document.getElementById("rampaHoras").value).replace(",", ".")) || 0;
-      var r = document.getElementById("rampaRuta").value || "Vuelo de Operaciones";
-
-      if (!a || h <= 0) {
-        alert("Por favor selecciona una aeronave activa en rampa.");
-        return;
-      }
-      a.voladasMes = Math.round(((Number(a.voladasMes) || 0) + h) * 10) / 10;
-      a.horasActuales = Math.round(((Number(a.horasActuales) || 0) + h) * 10) / 10;
-      a.dispMes = Math.max(0, Math.round(((Number(a.asignadas) || 0) - a.voladasMes) * 10) / 10);
-      var remActual = Number(a.remFase !== undefined ? a.remFase : a.rem) || Math.max(0, (Number(a.proximaFase) || 0) - (Number(a.horasActuales) || 0));
-      a.remFase = Math.max(0, Math.round((remActual - h) * 10) / 10);
-
-      var d = new Date();
-      var hora = pad(d.getHours()) + ":" + pad(d.getMinutes());
-      historial.unshift({ hora: hora, avion: a.matricula, horas: h.toFixed(1), ruta: r });
-      if (historial.length > 8) historial.pop();
-
-      guardarDatos();
-      renderHistorial();
-      guardarEnNube(flota).then(function() {
-        alert("✅ Registradas +" + h.toFixed(1) + " h a " + a.matricula + " (Restan en el mes: " + a.dispMes.toFixed(1) + " h | Rem Fase: " + a.remFase.toFixed(1) + " h)");
-      });
-    }
-
-    function renderHistorial() {
-      var cont = document.getElementById("listaHistorial");
-      if (!cont) return;
-      cont.innerHTML = "";
-      if (!historial.length) {
-        cont.innerHTML = '<span style="color:#64748b; font-size:11px;">No hay reportes recientes</span>';
-        return;
-      }
-      for (var i = 0; i < historial.length; i++) {
-        var h = historial[i];
-        var el = document.createElement("div");
-        el.style.cssText = "display:flex; justify-content:space-between; border-bottom:1px solid #1e293b; padding:4px 0; font-size:11px;";
-        el.innerHTML = '<span>' + h.hora + ' • <b>' + h.avion + '</b> (' + h.ruta + ')</span><b style="color:#34d399;">+' + h.horas + ' h</b>';
-        cont.appendChild(el);
-      }
-    }
-
     function cambiarVista(vista) {
-      var tabs = ["flota", "simulador", "rampa", "radar"];
-      var mapViews = { "flota": "viewFlota", "simulador": "viewSimulador", "rampa": "viewRampa", "radar": "viewRadar" };
+      var tabs = ["flota", "simulador", "radar"];
+      var mapViews = { "flota": "viewFlota", "simulador": "viewSimulador", "radar": "viewRadar" };
       for (var i = 0; i < tabs.length; i++) {
         var t = tabs[i];
         document.getElementById(mapViews[t]).className = "tab-content" + (t === vista ? " active" : "");
@@ -1273,7 +1162,6 @@
         btns[j].className = "nav-btn" + (tabs[j] === vista ? " active" : "");
       }
       if (vista === "simulador") poblarSelectorSimulador();
-      if (vista === "rampa") renderRampa();
       if (window.RadarEJC) {
         if (vista === "radar") window.RadarEJC.mostrar(); else window.RadarEJC.ocultar();
       }
@@ -1397,8 +1285,6 @@
 
     document.addEventListener("DOMContentLoaded", function() {
       renderFlota();
-      renderRampa();
-      renderHistorial();
       renderListaMisionesS3();
       poblarSelectorSimulador();
       actualizarSugerenciasObservacion();
