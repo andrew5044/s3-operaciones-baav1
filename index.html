@@ -898,16 +898,19 @@
       var selVal = sel.value;
       sel.innerHTML = '<option value="">-- Seleccionar Aeronave en Bogotá --</option>';
 
+      // Se excluyen las de BAMAV-1 y las de remanente agotado (≤ 0.5 h),
+      // salvo que el usuario las haya pasado a Bogotá a mano: esas siempre se pueden programar.
       var disponibles = flota.filter(function(a) {
         if (!a) return false;
         var remanente = Number(a.remFase || a.rem || 0);
-        return !esDeBAMAV1(a) && remanente > 0.5;
+        return !esDeBAMAV1(a) && (remanente > 0.5 || a.manualBAMAV1 === false);
       });
 
       disponibles.forEach(function(a) {
         var opt = document.createElement("option");
         opt.value = a.id;
-        opt.innerText = a.matricula + " (" + (a.modelo || "Aeronave") + ") - Rem: " +
+        var remBajo = Number(a.remFase || a.rem || 0) <= 5.0;
+        opt.innerText = (remBajo ? "⚠️ " : "") + a.matricula + " (" + (a.modelo || "Aeronave") + ") - Rem: " +
           Number(a.remFase || a.rem || 0).toFixed(1) + " h | Cupo: " +
           Number(a.dispMes || a.disp || 0).toFixed(1) + " h";
         sel.appendChild(opt);
@@ -1771,6 +1774,11 @@
         alertaCupo = '<div style="background:rgba(244,63,94,0.15); border-left:3px solid #f43f5e; padding:6px 10px; border-radius:4px; font-size:11px; color:#fda4af; margin-top:6px;">⚠️ <b>ALERTA DE CUPO:</b> Misión (' + totalHorasMision + ' h) excede el cupo disponible (' + avion.dispMes.toFixed(1) + ' h).</div>';
       }
 
+      var remFaseAvion = Number(avion.remFase !== undefined ? avion.remFase : avion.rem) || 0;
+      if (totalHorasMision > remFaseAvion) {
+        alertaCupo += '<div style="background:rgba(244,63,94,0.15); border-left:3px solid #f43f5e; padding:6px 10px; border-radius:4px; font-size:11px; color:#fda4af; margin-top:6px;">⚠️ <b>ALERTA DE FASE:</b> Misión (' + totalHorasMision + ' h) supera el remanente de fase del parte (' + remFaseAvion.toFixed(1) + ' h). Verifica que la inspección ya esté cumplida.</div>';
+      }
+
       var htmlTramos = "";
       for (var j = 0; j < tramos.length; j++) {
         var tr = tramos[j];
@@ -1969,6 +1977,9 @@
                 var normPernocta = normalizarTexto(rawPernocta);
                 if (a.manualBAMAV1 === true) {
                   a.pernocta = "BAMAV-1";
+                } else if (a.manualBAMAV1 === false && (normPernocta.indexOf("BAMAV") !== -1 || normPernocta.indexOf("HANGAR") !== -1)) {
+                  // ESCUDO: aeronave pasada a Bogotá a mano; el Excel no la devuelve al hangar
+                  a.pernocta = "BOGOTÁ";
                 } else if (normPernocta.indexOf("BOGOTA") !== -1) {
                   a.pernocta = "BOGOTÁ";
                 } else if (normPernocta.indexOf("BAMAV") !== -1 || normPernocta.indexOf("HANGAR") !== -1) {
