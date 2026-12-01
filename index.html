@@ -4,6 +4,14 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#070b14">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="S3 BAAV1">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="icon-512.png">
+  <link rel="manifest" href="manifest.webmanifest">
   <title>S3 Operaciones BAAV1</title>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <style>
@@ -220,6 +228,39 @@
       .btn-header-txt { display: none; }
       .form-grid { gap: 10px; }
     }
+    /* ---------- iPhone / pantallas táctiles ---------- */
+    html, body { overscroll-behavior-y: none; }
+    body { -webkit-tap-highlight-color: transparent; }
+    header { padding-top: calc(10px + env(safe-area-inset-top)); padding-left: calc(16px + env(safe-area-inset-left)); padding-right: calc(16px + env(safe-area-inset-right)); }
+    .lbl-corto { display: none; }
+    .mob-switch { display: none; }
+    @media (max-width: 899px) {
+      .lbl-largo { display: none; }
+      .lbl-corto { display: inline; }
+      .nav-btn { font-size: 11px; min-height: 52px; justify-content: center; }
+      .nav-btn .ico { font-size: 21px; }
+      nav { transition: transform .22s var(--ease); }
+      body.escribiendo nav { transform: translateY(110%); }
+      body.escribiendo .toast-zona { bottom: calc(16px + env(safe-area-inset-bottom)); }
+      .tab-content { padding: 12px calc(12px + env(safe-area-inset-right)) 12px calc(12px + env(safe-area-inset-left)); }
+      .card { padding: 14px 13px; }
+      .btn-outline { min-height: 40px; padding: 8px 12px; font-size: 12px; }
+      .vuelo-item .btn-outline { min-height: 38px; min-width: 40px; }
+      .btn { min-height: 50px; font-size: 14px; }
+      .seg button { padding: 9px 10px; font-size: 12px; }
+      .kpi-big { font-size: 38px; }
+      .mob-switch { display: flex; position: sticky; top: calc(58px + env(safe-area-inset-top)); z-index: 30; margin: -2px 0 12px; padding: 4px;
+        background: rgba(10,16,29,.92); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid var(--border); border-radius: 14px; gap: 4px; box-shadow: var(--shadow); }
+      .mob-switch button { flex: 1; min-height: 44px; border: none; background: none; color: var(--muted); font-size: 13.5px; font-weight: 900; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; transition: background .18s, color .18s; }
+      .mob-switch button.on { background: var(--surface-3); color: var(--text); box-shadow: 0 2px 10px -3px rgba(0,0,0,.7); }
+      .mob-switch .cnt { min-width: 20px; height: 20px; border-radius: 999px; background: var(--info); color: #04121f; font-size: 11px; display: inline-flex; align-items: center; justify-content: center; padding: 0 6px; }
+      #viewActualizacion .mob-switch .cnt { background: var(--purple); color: #fff; }
+      .prog-grid.ver-lista > .col-izq { display: none; }
+      .prog-grid:not(.ver-lista) > .col-der { display: none; }
+      .rd-mapa-wrap.rd-full { padding-top: env(safe-area-inset-top); }
+      .inp, .textarea-msg, .rd-input { font-size: 16px !important; } /* evita el zoom automático de Safari en iPhone */
+      .textarea-msg { line-height: 1.5; }
+    }
     @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
   </style>
 </head>
@@ -241,10 +282,10 @@
   </header>
 
   <nav aria-label="Secciones">
-    <button class="nav-btn active" onclick="cambiarVista('flota')"><span class="ico">✈️</span><span>Flota & Horas</span></button>
-    <button class="nav-btn" onclick="cambiarVista('simulador')"><span class="ico">🌙</span><span>Programación S-3</span><span class="nav-count info" id="navCountNoche">0</span></button>
-    <button class="nav-btn" onclick="cambiarVista('actualizacion')"><span class="ico">⚡</span><span>Actualización</span><span class="nav-count purple" id="navCountDia">0</span></button>
-    <button class="nav-btn" onclick="cambiarVista('radar')"><span class="ico">📡</span><span>Radar Flota EJC</span></button>
+    <button class="nav-btn active" onclick="cambiarVista('flota')"><span class="ico">✈️</span><span class="lbl-largo">Flota & Horas</span><span class="lbl-corto">Flota</span></button>
+    <button class="nav-btn" onclick="cambiarVista('simulador')"><span class="ico">🌙</span><span class="lbl-largo">Programación S-3</span><span class="lbl-corto">Programación</span><span class="nav-count info" id="navCountNoche">0</span></button>
+    <button class="nav-btn" onclick="cambiarVista('actualizacion')"><span class="ico">⚡</span><span class="lbl-largo">Actualización</span><span class="lbl-corto">Actualización</span><span class="nav-count purple" id="navCountDia">0</span></button>
+    <button class="nav-btn" onclick="cambiarVista('radar')"><span class="ico">📡</span><span class="lbl-largo">Radar Flota EJC</span><span class="lbl-corto">Radar</span></button>
   </nav>
 
   <!-- PESTAÑA 1: FLOTA & HORAS -->
@@ -293,7 +334,11 @@
 
   <!-- PESTAÑA 2: PROGRAMACIÓN S-3 (ORDEN DE LA NOCHE PARA MAÑANA) -->
   <div id="viewSimulador" class="tab-content">
-    <div class="prog-grid">
+    <div class="mob-switch" id="switchNoche" role="tablist" aria-label="Programación">
+      <button type="button" class="on" data-panel="form" onclick="verPanelMovil('noche','form')">📝 Planificar</button>
+      <button type="button" data-panel="lista" onclick="verPanelMovil('noche','lista')">📋 Orden <span class="cnt" id="mobCountNoche">0</span></button>
+    </div>
+    <div class="prog-grid" id="gridNoche">
       <div class="col-izq" id="slotFormNoche">
         <!-- FORMULARIO COMPARTIDO (se mueve entre Programación y Actualización) -->
         <div id="bloqueFormulario">
@@ -404,7 +449,11 @@
 
   <!-- PESTAÑA 3: ACTUALIZACIÓN (VUELOS PROGRAMADOS EL MISMO DÍA) -->
   <div id="viewActualizacion" class="tab-content">
-    <div class="prog-grid">
+    <div class="mob-switch" id="switchDia" role="tablist" aria-label="Actualización">
+      <button type="button" class="on" data-panel="form" onclick="verPanelMovil('dia','form')">📝 Planificar</button>
+      <button type="button" data-panel="lista" onclick="verPanelMovil('dia','lista')">⚡ Actualización <span class="cnt" id="mobCountDia">0</span></button>
+    </div>
+    <div class="prog-grid" id="gridDia">
       <div class="col-izq" id="slotFormDia"></div>
 
       <div class="col-der">
@@ -1326,7 +1375,24 @@
       }
     }
 
+    // En el iPhone las dos columnas se alternan con el selector "Planificar | Orden"
+    function verPanelMovil(modo, panel) {
+      var grid = document.getElementById(modo === "dia" ? "gridDia" : "gridNoche");
+      var sw = document.getElementById(modo === "dia" ? "switchDia" : "switchNoche");
+      if (!grid || !sw) return;
+      grid.className = "prog-grid" + (panel === "lista" ? " ver-lista" : "");
+      var bs = sw.querySelectorAll("button");
+      for (var i = 0; i < bs.length; i++) {
+        var on = bs[i].getAttribute("data-panel") === panel;
+        bs[i].className = on ? "on" : "";
+        bs[i].setAttribute("aria-selected", on ? "true" : "false");
+      }
+      if (window.innerWidth < 900) window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
     function actualizarContadoresNav() {
+      fijarNumero("mobCountNoche", misionesS3.length);
+      fijarNumero("mobCountDia", misionesDia.length);
       var a = document.getElementById("navCountNoche"), b = document.getElementById("navCountDia");
       if (a) { a.innerText = misionesS3.length; a.className = "nav-count info" + (misionesS3.length ? " on" : ""); }
       if (b) { b.innerText = misionesDia.length; b.className = "nav-count purple" + (misionesDia.length ? " on" : ""); }
@@ -1336,6 +1402,7 @@
       var m = listaDeModo(modo)[idx];
       if (!m) return;
       cambiarVista(modo === "dia" ? "actualizacion" : "simulador");
+      verPanelMovil(modo, "form");
       indiceMisionEnEdicion = idx;
       document.getElementById("simUnidad").value = m.unidad || "";
       document.getElementById("simTarea").value = m.tarea || "";
@@ -1385,7 +1452,9 @@
       if (modo === "dia") textoDiaEditadoManualmente = false; else textoOrdenEditadoManualmente = false;
       limpiarFormularioVuelo();
       renderListaMisiones(modo);
-      notificar((editando ? "Cambios guardados: " : "Agregado a la " + (modo === "dia" ? "actualización: " : "orden: ")) + mat, "ok");
+      notificar((editando ? "Cambios guardados: " : "Agregado a la " + (modo === "dia" ? "actualización: " : "orden: ")) + mat +
+        (window.innerWidth < 900 ? (modo === "dia" ? "\nToca ⚡ Actualización arriba para enviar." : "\nToca 📋 Orden arriba para enviar.") : ""), "ok");
+      if (editando && window.innerWidth < 900) verPanelMovil(modo, "lista");
     }
 
     function eliminarMision(modo, idx) {
@@ -1803,6 +1872,18 @@
       if (modo === "dia") { pintarSaludoAuto(); pintarAvisoDiaAnterior(); }
       calcularSimulacionRapida();
     }
+
+    // iPhone: esconde la barra inferior mientras el teclado está abierto
+    document.addEventListener("focusin", function(e) {
+      var t = e.target;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT") && window.matchMedia("(max-width: 899px)").matches) document.body.classList.add("escribiendo");
+    });
+    document.addEventListener("focusout", function() {
+      setTimeout(function() {
+        var a = document.activeElement;
+        if (!a || (a.tagName !== "INPUT" && a.tagName !== "TEXTAREA" && a.tagName !== "SELECT")) document.body.classList.remove("escribiendo");
+      }, 80);
+    });
 
     // Atajos de teclado: Alt+1..4 cambia de sección · Ctrl/Cmd+Enter agrega el vuelo de la vista previa
     document.addEventListener("keydown", function(e) {
