@@ -220,10 +220,14 @@
     </div>
   </div>
 
+  <!-- PESTAÑA 4: RADAR FLOTA EJC (RASTREO AÉREO EN VIVO) — contenido generado por radar.js -->
+  <div id="viewRadar" class="tab-content"></div>
+
   <nav>
     <button class="nav-btn active" onclick="cambiarVista('flota')">✈️<span>Flota & Horas</span></button>
     <button class="nav-btn" onclick="cambiarVista('simulador')">⚡<span>Programación S-3</span></button>
     <button class="nav-btn" onclick="cambiarVista('rampa')">⏱️<span>Rampa</span></button>
+    <button class="nav-btn" onclick="cambiarVista('radar')">📡<span>Radar Flota EJC</span></button>
   </nav>
 
   <script>
@@ -1258,8 +1262,8 @@
     }
 
     function cambiarVista(vista) {
-      var tabs = ["flota", "simulador", "rampa"];
-      var mapViews = { "flota": "viewFlota", "simulador": "viewSimulador", "rampa": "viewRampa" };
+      var tabs = ["flota", "simulador", "rampa", "radar"];
+      var mapViews = { "flota": "viewFlota", "simulador": "viewSimulador", "rampa": "viewRampa", "radar": "viewRadar" };
       for (var i = 0; i < tabs.length; i++) {
         var t = tabs[i];
         document.getElementById(mapViews[t]).className = "tab-content" + (t === vista ? " active" : "");
@@ -1270,6 +1274,9 @@
       }
       if (vista === "simulador") poblarSelectorSimulador();
       if (vista === "rampa") renderRampa();
+      if (window.RadarEJC) {
+        if (vista === "radar") window.RadarEJC.mostrar(); else window.RadarEJC.ocultar();
+      }
     }
 
     // IMPORTADOR EXCEL AUTOMÁTICO CON NORMALIZACIÓN
@@ -1410,5 +1417,6 @@
       });
     });
   </script>
+  <script src="radar.js"></script>
 </body>
 </html>
