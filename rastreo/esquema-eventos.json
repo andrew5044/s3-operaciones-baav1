@@ -1,0 +1,53 @@
+{
+  "name": "registrar_eventos",
+  "description": "Registra los eventos de vuelo interpretados a partir de UN mensaje del grupo de operaciones. Se debe llamar siempre, incluso si el mensaje no es operativo (es_operativo=false, eventos=[]).",
+  "input_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["es_operativo", "eventos", "ambiguedades"],
+    "properties": {
+      "es_operativo": {
+        "type": "boolean",
+        "description": "true si el mensaje informa algo sobre vuelos o aeronaves de la flota."
+      },
+      "eventos": {
+        "type": "array",
+        "description": "Un evento por aeronave mencionada.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["matricula", "indicativo", "tipo_evento", "estado", "origen_icao", "destino_icao", "hora_salida", "hora_llegada", "eta", "zona_horaria", "hora_inferida", "posicion_reportada", "pax", "novedad", "confianza", "texto_fuente"],
+          "properties": {
+            "matricula": { "type": ["string", "null"], "description": "Formato EJC-NNNN. null si no se puede identificar." },
+            "indicativo": { "type": ["string", "null"], "description": "Indicativo de radio si aparece." },
+            "tipo_evento": { "type": "string", "enum": ["DESPEGUE", "EN_RUTA_POSICION", "ETA_ACTUALIZADA", "ATERRIZAJE", "PROGRAMADO", "DEMORADO", "CANCELADO", "NOVEDAD", "OTRO"] },
+            "estado": { "type": "string", "enum": ["EN_VUELO", "EN_TIERRA", "DESCONOCIDO"] },
+            "origen_icao": { "type": ["string", "null"], "pattern": "^SK[A-Z]{2}$" },
+            "destino_icao": { "type": ["string", "null"], "pattern": "^SK[A-Z]{2}$" },
+            "hora_salida": { "type": ["string", "null"], "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+            "hora_llegada": { "type": ["string", "null"], "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+            "eta": { "type": ["string", "null"], "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+            "zona_horaria": { "type": "string", "enum": ["LOCAL", "UTC"] },
+            "hora_inferida": { "type": "boolean", "description": "true si el mensaje no trae la hora del evento." },
+            "posicion_reportada": {
+              "type": ["object", "null"],
+              "additionalProperties": false,
+              "required": ["icao", "lat", "lon", "descripcion"],
+              "properties": {
+                "icao": { "type": ["string", "null"], "pattern": "^SK[A-Z]{2}$" },
+                "lat": { "type": ["number", "null"], "minimum": -5, "maximum": 14 },
+                "lon": { "type": ["number", "null"], "minimum": -83, "maximum": -66 },
+                "descripcion": { "type": ["string", "null"] }
+              }
+            },
+            "pax": { "type": ["integer", "null"], "minimum": 0, "maximum": 60 },
+            "novedad": { "type": ["string", "null"] },
+            "confianza": { "type": "number", "minimum": 0, "maximum": 1 },
+            "texto_fuente": { "type": "string" }
+          }
+        }
+      },
+      "ambiguedades": { "type": "array", "items": { "type": "string" } }
+    }
+  }
+}

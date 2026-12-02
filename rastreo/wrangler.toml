@@ -1,0 +1,22 @@
+# Despliegue opcional por línea de comandos (npx wrangler deploy desde la carpeta rastreo/).
+# También se puede desplegar pegando worker.js en el editor web de Cloudflare.
+name = "rastreo-s3-baav1"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+ORIGEN_PERMITIDO = "https://andrew5044.github.io"
+MODELO = "claude-haiku-5-5"
+
+# Crear el espacio KV con:  npx wrangler kv namespace create RASTREO
+# y pegar aquí el id que devuelve.
+[[kv_namespaces]]
+binding = "RASTREO"
+id = "PEGAR_AQUI_EL_ID_DEL_KV"
+
+# Secretos (no van en este archivo):
+#   npx wrangler secret put ANTHROPIC_API_KEY
+#   npx wrangler secret put TELEGRAM_SECRET
+#   npx wrangler secret put INGEST_TOKEN
+#   npx wrangler secret put READ_TOKEN        (opcional)
+#   npx wrangler secret put TELEGRAM_CHAT_IDS (opcional)
