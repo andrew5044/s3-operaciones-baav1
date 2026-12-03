@@ -37,8 +37,8 @@
   var panel = "aeronaves", seleccion = null, ultimoSondeo = 0, errorServidor = "";
   // ADS-B en vivo (ya filtrado y enriquecido por N.filtrarADSB)
   var adsb = { aeronaves: [], ultimos: {}, descartadas: 0, totalRegion: 0, fuente: null, consultado: 0, error: "", fallos: [] };
-  var ADSB_VIGENCIA_S = 300;        // dato ADS-B más viejo que esto ya no se considera "en vivo"
-  var ULTIMA_POSICION_H = 24;       // se muestra la última posición vista hasta 24 h después
+  var ADSB_VIGENCIA_S = 900;        // visto en los últimos 15 min = en vivo (amarillo)
+  var ULTIMA_POSICION_H = 2;        // después, gris con la última posición; más de 2 h no se muestra
   var FIREBASE_ADSB = "https://baav1-d1225-default-rtdb.firebaseio.com/radar_adsb.json";  // lo llena GitHub Actions (OpenSky)
   var timerADSB = null;
   var AMARILLO = "#ffd43b", NARANJA = "#ff8a00";
@@ -271,7 +271,7 @@
     var x = null;
     for (var i = 0; i < adsb.aeronaves.length; i++) if (adsb.aeronaves[i].matricula === a.matricula) { x = adsb.aeronaves[i]; break; }
     if (!x || x.lat === null || x.lon === null) return null;
-    var edad = (Date.now() - adsb.consultado) / 1000 + (x.segundosDesdeContacto || 0);
+    var edad = x.vistoMs ? (Date.now() - x.vistoMs) / 1000 : (Date.now() - adsb.consultado) / 1000 + (x.segundosDesdeContacto || 0);
     if (edad > ADSB_VIGENCIA_S) return null;
     var lat = x.lat, lon = x.lon;
     if (!x.enTierra && x.velocidadKt && x.rumbo !== null && edad < 240) {   // se mueve suave entre consultas
