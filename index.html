@@ -228,6 +228,17 @@
       .btn-header-txt { display: none; }
       .form-grid { gap: 10px; }
     }
+    /* ---------- Botón fijo "Agregar" ---------- */
+    .barra-agregar { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
+    .barra-agregar .hint { text-align: center; }
+    @media (max-width: 899px) {
+      .barra-agregar { position: sticky; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 25; margin: 14px -13px -14px; padding: 10px 13px 12px;
+        background: linear-gradient(180deg, rgba(14,21,37,.75), rgba(14,21,37,.98) 30%); border-top: 1px solid var(--border); border-radius: 0 0 var(--radius) var(--radius); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+      body.escribiendo .barra-agregar { bottom: calc(6px + env(safe-area-inset-bottom)); }
+      /* En el celular los avisos salen arriba para no tapar el botón "Agregar" ni el menú */
+      .toast-zona, body.escribiendo .toast-zona { top: calc(64px + env(safe-area-inset-top)); bottom: auto; }
+    }
+
     /* ---------- iPhone / pantallas táctiles ---------- */
     html, body { overscroll-behavior-y: none; }
     body { -webkit-tap-highlight-color: transparent; }
@@ -413,6 +424,10 @@
                 <div class="ruta-chips" id="rutaChips"></div>
                 <div class="hint" id="hintRuta">Escribe los ICAO separados por espacio o guión.</div>
               </div>
+            </div>
+            <div class="barra-agregar" id="barraAgregar">
+              <button type="button" id="btnAgregarFijo" class="btn btn-info" onclick="agregarMisionALaOrden()" disabled>➕ Agregar a la Orden de Vuelo</button>
+              <div class="hint" id="hintAgregar">Selecciona la aeronave y escribe la ruta para habilitar.</div>
             </div>
           </div>
 
@@ -1425,6 +1440,24 @@
     function editarMisionS3(idx) { editarMision("noche", idx); }
     function editarMisionDia(idx) { editarMision("dia", idx); }
 
+    function actualizarBotonAgregar() {
+      var b = document.getElementById("btnAgregarFijo"), h = document.getElementById("hintAgregar");
+      if (!b) return;
+      var dia = modoProgramacion === "dia";
+      var editando = indiceMisionEnEdicion >= 0;
+      b.className = "btn " + (dia ? "btn-accent" : "btn-info");
+      b.innerHTML = editando ? "💾 Guardar cambios del vuelo" : (dia ? "➕ Agregar a la Actualización" : "➕ Agregar a la Orden de Vuelo");
+      b.disabled = !misionActualTemp;
+      if (h) {
+        var faltan = [];
+        if (!document.getElementById("simSelAvion").value) faltan.push("la aeronave");
+        var toks = document.getElementById("simInputRuta").value.trim().split(/[\s,;-]+/).filter(Boolean);
+        if (toks.length < 2) faltan.push("la ruta (mínimo 2 aeródromos)");
+        h.className = "hint" + (misionActualTemp ? " ok" : "");
+        h.innerText = misionActualTemp ? ("Listo: " + misionActualTemp.matricula + " · " + misionActualTemp.rutaStr.replace(/ ➔ /g, "-")) : ("Falta " + faltan.join(" y ") + ".");
+      }
+    }
+
     function limpiarFormularioVuelo() {
       misionActualTemp = null;
       indiceMisionEnEdicion = -1;
@@ -2051,7 +2084,16 @@
       });
     });
   </script>
-  <script src="rastreo/nucleo.js"></script>
-  <script src="rastreo.js"></script>
+  <script>
+    (function () {
+      var calcOriginal = calcularSimulacionRapida, limpiarOriginal = limpiarFormularioVuelo, modoOriginal = activarModoProgramacion;
+      calcularSimulacionRapida = function () { calcOriginal.apply(this, arguments); actualizarBotonAgregar(); };
+      limpiarFormularioVuelo = function () { limpiarOriginal.apply(this, arguments); actualizarBotonAgregar(); };
+      activarModoProgramacion = function () { modoOriginal.apply(this, arguments); actualizarBotonAgregar(); };
+      document.addEventListener("DOMContentLoaded", actualizarBotonAgregar);
+    })();
+  </script>
+  <script src="rastreo/nucleo.js?v=20261203b"></script>
+  <script src="rastreo.js?v=20261203b"></script>
 </body>
 </html>
