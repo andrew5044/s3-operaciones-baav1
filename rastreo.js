@@ -282,6 +282,14 @@
     return { dato: x, lat: lat, lon: lon, edad: Math.round(edad) };
   }
 
+  /** Indicativo transmitido que es OTRA matrícula de la flota (ej. código de EJC 1118 volando como "EJC1106") */
+  function indicativoDistinto(a, x) {
+    if (!x || !x.callsign) return null;
+    var cs = String(x.callsign).toUpperCase().replace(/[\s-]/g, "");
+    if (!/^EJC\d{4}$/.test(cs)) return null;
+    return cs === a.matricula.replace(/[\s-]/g, "") ? null : cs;
+  }
+
   /** Última posición ADS-B conocida (si ya no transmite): para verla estacionada o donde se perdió la señal */
   function adsbUltimo(a) {
     var u = adsb.ultimos && adsb.ultimos[a.matricula.replace(/\W/g, "")];
@@ -373,7 +381,8 @@
         if (desde) L.polyline([desde, [lat, lon]], { color: sel ? "#ff5a36" : "#ffd43b", weight: sel ? 3 : 2, opacity: sel ? .95 : .55, interactive: false }).addTo(capaVuelos);
         L.polyline([[lat, lon], [d.lat, d.lon]], { color: sel ? "#ff5a36" : "#ffd43b", weight: 2, opacity: sel ? .8 : .35, dashArray: "6 7", interactive: false }).addTo(capaVuelos);
       }
-      var etiqueta = s.a.matricula + (pos.estimada ? " ≈" : "") + (pos.viejo ? " · " + (s.ultimo.edadMin < 60 ? s.ultimo.edadMin + " min" : Math.round(s.ultimo.edadMin / 60) + " h") : "");
+      var datoX = s.vivo ? s.vivo.dato : (s.ultimo ? s.ultimo.dato : null), otroCs = indicativoDistinto(s.a, datoX);
+      var etiqueta = s.a.matricula + (otroCs ? " (" + otroCs + ")" : "") + (pos.estimada ? " ≈" : "") + (pos.viejo ? " · " + (s.ultimo.edadMin < 60 ? s.ultimo.edadMin + " min" : Math.round(s.ultimo.edadMin / 60) + " h") : "");
       var mk = L.marker([lat, lon], { icon: iconoAvion(pos.tierra ? ((s.vivo || s.ultimo) ? pos.rumbo : 0) : pos.rumbo, pos.estimada, sel, pos.viejo), zIndexOffset: sel ? 3000 : (s.vivo ? 2000 : (pos.viejo ? 500 : 1000)) });
       mk.bindTooltip(etiqueta, { permanent: true, interactive: true, direction: "right", offset: [12, 0], className: "rt-etq" + (sel ? " sel" : (pos.estimada || pos.viejo ? " est" : "")) })
         .on("click", function (e) { L.DomEvent.stopPropagation(e); seleccionar(s.a.matricula); })
@@ -442,6 +451,7 @@
         '<div class="rt-f-sil">' + SILUETA + '<button class="rt-f-cerrar" id="rtFCerrar" aria-label="Cerrar">✕</button></div>' +
       '</div>' +
       '<div class="rt-f-cuerpo">' +
+        (indicativoDistinto(a, x) ? '<div class="rt-f-caja" style="background:#fff4d6;border:1px solid #f0c24b;font-size:12.5px;">⚠️ Transmite el indicativo <b>' + esc(indicativoDistinto(a, x)) + '</b>, pero su código <b>' + esc(x.hex) + '</b> figura en tu tabla como <b>' + esc(a.matricula) + '</b> (' + esc(a.modelo) + '). Verifica cuál avión es y corrige la tabla.</div>' : '') +
         (x && x.hexDistinto ? '<div class="rt-f-caja" style="background:#fff4d6;border:1px solid #f0c24b;font-size:12.5px;">⚠️ Identificada por su indicativo. Transmite el código <b>' + esc(x.hex) + '</b>, pero en tu tabla figura <b>' + esc(x.hexTabla) + '</b>. Corrige la tabla para que coincida.</div>' : '') +
         '<div class="rt-f-fila">' +
           '<div class="rt-f-caja">' +
@@ -842,13 +852,23 @@
       guardar(LS_CACHE, estado); render();
     }).catch(function (e) { errorServidor = e.message; render(); });
   }
+  function remapear(x) {
+    var a = N.FLOTA.filter(function (f) { return f.hex && f.hex.toUpperCase() === String(x.hex).toUpperCase(); })[0];
+    if (a) { x.matricula = a.matricula; x.serie = a.serie || x.serie; x.modelo = a.modelo || x.modelo; x.coincidencia = "icao24"; x.hexDistinto = false; x.hexTabla = a.hex.toUpperCase(); }
+    return x;
+  }
+
   function aceptarADSB(j, fuentePorDefecto) {
     // Doble filtro: quien escribió ya filtró; el navegador vuelve a validar cada registro
     var recibidas = Array.isArray(j.aeronaves) ? j.aeronaves : [];
     var validas = recibidas.filter(function (x) { return x && N.esRegistroAutorizado(x) && typeof x.lat === "number" && typeof x.lon === "number"; });
-    validas.forEach(function (x) { if (!Array.isArray(x.reemplazados)) x.reemplazados = []; });
+    validas.forEach(function (x) { if (!Array.isArray(x.reemplazados)) x.reemplazados = []; remapear(x); });
     var ultimos = {};
-    Object.keys(j.ultimos || {}).forEach(function (k) { if (N.esRegistroAutorizado(j.ultimos[k])) ultimos[k] = j.ultimos[k]; });
+    Object.keys(j.ultimos || {}).forEach(function (k) {
+      var u = j.ultimos[k]; if (!N.esRegistroAutorizado(u)) return;
+      remapear(u); var clave = String(u.matricula).replace(/\W/g, "");
+      if (!ultimos[clave] || (ultimos[clave].vistoMs || 0) < (u.vistoMs || 0)) ultimos[clave] = u;
+    });
     return { aeronaves: validas, ultimos: ultimos, descartadas: (j.descartadas || 0) + (recibidas.length - validas.length), totalRegion: j.totalRegion || 0,
       fuente: j.fuente || fuentePorDefecto, consultado: j.consultadoMs || Date.now(), error: "", fallos: j.fallos || [], conCuenta: !!j.conCuenta };
   }
