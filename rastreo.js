@@ -36,8 +36,11 @@
   var iniciado = false, visible = false, timerRender = null, timerSondeo = null;
   var panel = "aeronaves", seleccion = null, ultimoSondeo = 0, errorServidor = "";
   // ADS-B en vivo (ya filtrado y enriquecido por N.filtrarADSB)
-  var adsb = { aeronaves: [], descartadas: 0, fuente: null, consultado: 0, error: "", fallos: [] };
-  var ADSB_VIGENCIA_S = 120;   // más viejo que esto deja de mandar sobre la estimación
+  var adsb = { aeronaves: [], ultimos: {}, descartadas: 0, totalRegion: 0, fuente: null, consultado: 0, error: "", fallos: [] };
+  var ADSB_VIGENCIA_S = 300;        // dato ADS-B más viejo que esto ya no se considera "en vivo"
+  var ULTIMA_POSICION_H = 24;       // se muestra la última posición vista hasta 24 h después
+  var FIREBASE_ADSB = "https://baav1-d1225-default-rtdb.firebaseio.com/radar_adsb.json";  // lo llena GitHub Actions (OpenSky)
+  var timerADSB = null;
   var AMARILLO = "#ffd43b", NARANJA = "#ff8a00";
 
   function leer(k, d) { try { var v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }
@@ -265,19 +268,28 @@
   // ---------------------------------------------------------------
   /** Posición ADS-B extrapolada (rumbo y velocidad desde el último contacto) para que se mueva suave */
   function adsbVigente(a) {
-    if (!a.hex) return null;
     var x = null;
-    for (var i = 0; i < adsb.aeronaves.length; i++) if (adsb.aeronaves[i].hex === a.hex.toUpperCase()) { x = adsb.aeronaves[i]; break; }
+    for (var i = 0; i < adsb.aeronaves.length; i++) if (adsb.aeronaves[i].matricula === a.matricula) { x = adsb.aeronaves[i]; break; }
     if (!x || x.lat === null || x.lon === null) return null;
     var edad = (Date.now() - adsb.consultado) / 1000 + (x.segundosDesdeContacto || 0);
     if (edad > ADSB_VIGENCIA_S) return null;
     var lat = x.lat, lon = x.lon;
-    if (!x.enTierra && x.velocidadKt && x.rumbo !== null && edad < 60) {
+    if (!x.enTierra && x.velocidadKt && x.rumbo !== null && edad < 240) {   // se mueve suave entre consultas
       var nm = x.velocidadKt * edad / 3600, ang = x.rumbo * Math.PI / 180;
       lat += (nm / 60) * Math.cos(ang);
       lon += (nm / 60) * Math.sin(ang) / Math.cos(lat * Math.PI / 180);
     }
     return { dato: x, lat: lat, lon: lon, edad: Math.round(edad) };
+  }
+
+  /** Última posición ADS-B conocida (si ya no transmite): para verla estacionada o donde se perdió la señal */
+  function adsbUltimo(a) {
+    var u = adsb.ultimos && adsb.ultimos[a.matricula.replace(/\W/g, "")];
+    if (!u || typeof u.lat !== "number" || typeof u.lon !== "number" || !u.vistoMs) return null;
+    if (!N.esRegistroAutorizado(u)) return null;
+    var edadH = (Date.now() - u.vistoMs) / 3600000;
+    if (edadH > ULTIMA_POSICION_H) return null;
+    return { dato: u, lat: u.lat, lon: u.lon, edadMin: Math.round(edadH * 60) };
   }
 
   function situacion() {
@@ -291,7 +303,11 @@
           p: v && v.estado === "EN_VUELO" ? N.posicionEstimada(v, t) : null, depto: departamento(vivo.lat, vivo.lon) });
         return;
       }
-      if (!v) { lista.push({ a: a, v: null, clase: "sin" }); return; }
+      if (!v) {
+        var ult = adsbUltimo(a);
+        if (ult) { lista.push({ a: a, v: null, ultimo: ult, clase: "ultimo", depto: departamento(ult.lat, ult.lon) }); return; }
+        lista.push({ a: a, v: null, clase: "sin" }); return;
+      }
       if (v.estado === "EN_VUELO") {
         var p = N.posicionEstimada(v, t);
         var clase = !p ? "sinpos" : (p.atrasadoMin > ATRASO_ALERTA_MIN * 2 ? "alerta" : (p.atrasadoMin > ATRASO_ALERTA_MIN ? "atraso" : "vuelo"));
@@ -306,9 +322,9 @@
     return lista;
   }
 
-  function iconoAvion(rumbo, estimada, seleccionado) {
+  function iconoAvion(rumbo, estimada, seleccionado, viejo) {
     var tam = seleccionado ? 38 : 30;
-    var relleno = seleccionado ? "#ff5a36" : "#ffd43b";
+    var relleno = seleccionado ? "#ff5a36" : (viejo ? "#b8bec6" : "#ffd43b");
     var svg = '<svg class="rt-avion" width="' + tam + '" height="' + tam + '" viewBox="0 0 24 24" style="transform:rotate(' + Math.round(rumbo || 0) + 'deg)">' +
       '<path fill="' + relleno + '" fill-opacity="' + (estimada && !seleccionado ? .6 : 1) + '" stroke="' + (estimada ? "#ffffff" : "#1a1a1a") + '" stroke-width="' + (estimada ? 1.1 : .7) + '"' + (estimada ? ' stroke-dasharray="1.6 1.2"' : '') +
       ' d="M12 1.5c.8 0 1.4 1 1.4 2.4v5.3l7.6 4.4v2.1l-7.6-2.3v4.9l2.3 1.7v1.6L12 20.6l-3.7 1v-1.6l2.3-1.7v-4.9l-7.6 2.3v-2.1l7.6-4.4V3.9c0-1.4.6-2.4 1.4-2.4z"/></svg>';
@@ -325,6 +341,7 @@
   /** Posición a dibujar: ADS-B vigente > estimada por mensajes > aeródromo en tierra */
   function posicionDe(s) {
     if (s.vivo) return { lat: s.vivo.lat, lon: s.vivo.lon, rumbo: s.vivo.dato.rumbo, estimada: false, tierra: s.vivo.dato.enTierra };
+    if (s.ultimo) return { lat: s.ultimo.lat, lon: s.ultimo.lon, rumbo: s.ultimo.dato.rumbo, estimada: false, tierra: s.ultimo.dato.enTierra, viejo: true };
     if (s.v && s.v.estado === "EN_VUELO" && s.p) return { lat: s.p.lat, lon: s.p.lon, rumbo: s.p.rumbo, estimada: true, tierra: false };
     if (s.v && s.v.estado === "EN_TIERRA" && s.v.ubicacion && N.AERODROMOS[s.v.ubicacion]) {
       var ap = N.AERODROMOS[s.v.ubicacion];
@@ -356,9 +373,9 @@
         if (desde) L.polyline([desde, [lat, lon]], { color: sel ? "#ff5a36" : "#ffd43b", weight: sel ? 3 : 2, opacity: sel ? .95 : .55, interactive: false }).addTo(capaVuelos);
         L.polyline([[lat, lon], [d.lat, d.lon]], { color: sel ? "#ff5a36" : "#ffd43b", weight: 2, opacity: sel ? .8 : .35, dashArray: "6 7", interactive: false }).addTo(capaVuelos);
       }
-      var etiqueta = s.a.matricula + (pos.estimada ? " ≈" : "");
-      var mk = L.marker([lat, lon], { icon: iconoAvion(pos.tierra ? (s.vivo ? pos.rumbo : 0) : pos.rumbo, pos.estimada, sel), zIndexOffset: sel ? 3000 : (s.vivo ? 2000 : 1000) });
-      mk.bindTooltip(etiqueta, { permanent: true, interactive: true, direction: "right", offset: [12, 0], className: "rt-etq" + (sel ? " sel" : (pos.estimada ? " est" : "")) })
+      var etiqueta = s.a.matricula + (pos.estimada ? " ≈" : "") + (pos.viejo ? " · " + (s.ultimo.edadMin < 60 ? s.ultimo.edadMin + " min" : Math.round(s.ultimo.edadMin / 60) + " h") : "");
+      var mk = L.marker([lat, lon], { icon: iconoAvion(pos.tierra ? ((s.vivo || s.ultimo) ? pos.rumbo : 0) : pos.rumbo, pos.estimada, sel, pos.viejo), zIndexOffset: sel ? 3000 : (s.vivo ? 2000 : (pos.viejo ? 500 : 1000)) });
+      mk.bindTooltip(etiqueta, { permanent: true, interactive: true, direction: "right", offset: [12, 0], className: "rt-etq" + (sel ? " sel" : (pos.estimada || pos.viejo ? " est" : "")) })
         .on("click", function (e) { L.DomEvent.stopPropagation(e); seleccionar(s.a.matricula); })
         .addTo(capaVuelos);
       var tt = mk.getTooltip();
@@ -401,7 +418,8 @@
     var pie = $("rtPie");
     if (!s || s.clase === "sin") { f.className = "rt-ficha"; if (pie) pie.style.display = ""; return; }
     if (pie) pie.style.display = "none";
-    var a = s.a, v = s.v, x = s.vivo ? s.vivo.dato : null, p = s.p;
+    var a = s.a, v = s.v, x = s.vivo ? s.vivo.dato : (s.ultimo ? s.ultimo.dato : null), p = s.p;
+    var esUltimo = !s.vivo && !!s.ultimo;
     var cs = x ? x.callsign : (a.callsign || a.matricula.replace("-", ""));
     var origen = v && v.estado === "EN_VUELO" ? v.origen : null;
     var destino = v && v.estado === "EN_VUELO" ? v.destino : (v && v.estado === "EN_TIERRA" ? v.ubicacion : null);
@@ -410,7 +428,8 @@
     var tHasta = p && p.etaMs ? (p.atrasadoMin > 0 ? "ETA vencida +" + minutosTxt(p.atrasadoMin) : "Llega en " + minutosTxt((p.etaMs - ahora()) / 60000)) : (v && v.estado === "EN_TIERRA" ? "En tierra" : "Llegada sin reporte");
     var alt = x ? (x.enTierra ? "0 ft" : (x.altitudFt !== null ? x.altitudFt.toLocaleString("es-CO") + " ft" : "—")) : (v && v.estado === "EN_TIERRA" ? "0 ft" : "—");
     var vel = x && x.velocidadKt !== null ? Math.round(x.velocidadKt) + " kts" : (v && v.estado === "EN_TIERRA" ? "0 kts" : (a && N.VELOCIDAD_KT[a.tipo] ? "≈ " + N.VELOCIDAD_KT[a.tipo] + " kts" : "—"));
-    var fuente = x ? '<span class="rt-f-fuente" style="background:#ffd43b;color:#111;">ADS-B EN VIVO</span>' : '<span class="rt-f-fuente" style="background:#5b5f66;color:#fff;">ESTIMADA · MENSAJES</span>';
+    var fuente = esUltimo ? '<span class="rt-f-fuente" style="background:#b8bec6;color:#111;">ÚLTIMA SEÑAL HACE ' + (s.ultimo.edadMin < 60 ? s.ultimo.edadMin + " MIN" : Math.round(s.ultimo.edadMin / 60) + " H") + '</span>'
+      : x ? '<span class="rt-f-fuente" style="background:#ffd43b;color:#111;">ADS-B EN VIVO</span>' : '<span class="rt-f-fuente" style="background:#5b5f66;color:#fff;">ESTIMADA · MENSAJES</span>';
 
     f.innerHTML =
       '<div class="rt-f-cab">' +
@@ -423,6 +442,7 @@
         '<div class="rt-f-sil">' + SILUETA + '<button class="rt-f-cerrar" id="rtFCerrar" aria-label="Cerrar">✕</button></div>' +
       '</div>' +
       '<div class="rt-f-cuerpo">' +
+        (x && x.hexDistinto ? '<div class="rt-f-caja" style="background:#fff4d6;border:1px solid #f0c24b;font-size:12.5px;">⚠️ Identificada por su indicativo. Transmite el código <b>' + esc(x.hex) + '</b>, pero en tu tabla figura <b>' + esc(x.hexTabla) + '</b>. Corrige la tabla para que coincida.</div>' : '') +
         '<div class="rt-f-fila">' +
           '<div class="rt-f-caja">' +
             '<div class="rt-f-ruta">' +
@@ -441,19 +461,20 @@
         '</div>' +
         '<div class="rt-f-caja rt-f-mas' + (verMas ? " on" : "") + '">' +
           '<div class="rt-f-grid">' +
-            '<div><span>ICAO24 (Mode-S)</span><b>' + esc(a.hex || "Sin ADS-B") + '</b></div>' +
+            '<div><span>ICAO24 (Mode-S)</span><b>' + esc(x ? x.hex : (a.hex || "Sin ADS-B")) + (x && x.hexDistinto ? " ≠ tabla" : "") + '</b></div>' +
             '<div><span>Indicativo</span><b>' + esc(cs) + '</b></div>' +
             '<div><span>Squawk</span><b>' + esc(x && x.squawk ? x.squawk : "—") + '</b></div>' +
             '<div><span>Rumbo</span><b>' + (x && x.rumbo !== null ? ("00" + Math.round(x.rumbo)).slice(-3) + "°" : (p && p.rumbo !== undefined && p.rumbo !== null ? ("00" + Math.round(p.rumbo)).slice(-3) + "° est." : "—")) + '</b></div>' +
             '<div><span>Vel. vertical</span><b>' + (x && x.vsFpm !== null ? (x.vsFpm > 0 ? "+" : "") + Math.round(x.vsFpm) + " fpm" : "—") + '</b></div>' +
             '<div><span>Sobrevuela</span><b>' + esc(s.depto || "—") + '</b></div>' +
             '<div><span>Fuente</span><b>' + esc(x ? x.fuente + (x.mlat ? " · MLAT" : "") : "Mensajes del grupo") + '</b></div>' +
-            '<div><span>Último dato</span><b>' + (x ? "hace " + s.vivo.edad + " s" : (v && v.actualizado ? esc(v.actualizado.slice(11, 16)) : "—")) + '</b></div>' +
+            '<div><span>Último dato</span><b>' + (s.vivo ? "hace " + s.vivo.edad + " s" : esUltimo ? "hace " + minutosTxt(s.ultimo.edadMin) : (v && v.actualizado ? esc(v.actualizado.slice(11, 16)) : "—")) + '</b></div>' +
           '</div>' +
           (x && x.reemplazados.length ? '<div class="rt-f-reemp"><b>🔐 Datos internos aplicados</b>' +
             x.reemplazados.map(function (r) { return '<div><em>' + esc(r.campo) + '</em><s>' + esc(r.fuente || "vacío") + '</s> → <b>' + esc(r.interno) + '</b></div>'; }).join("") + '</div>' : '') +
           (v && v.novedad ? '<div class="rt-f-reemp">⚠️ ' + esc(v.novedad) + '</div>' : '') +
           (!x ? '<div class="rt-f-reemp" style="color:#6b7178;">≈ Sin señal ADS-B: posición calculada con el último mensaje del grupo.</div>' : '') +
+          (esUltimo ? '<div class="rt-f-reemp" style="color:#6b7178;">Sin señal ADS-B ahora. Se muestra la última posición recibida (OpenSky Network).</div>' : '') +
         '</div>' +
       '</div>' +
       '<div class="rt-f-acciones">' +
@@ -607,6 +628,13 @@
   function tarjeta(s) {
     var a = s.a, v = s.v, p = s.p;
     var cuerpo = "";
+    if (s.ultimo && !s.vivo && !v) {
+      var u = s.ultimo.dato;
+      return '<div class="rt-card' + (seleccion === a.matricula ? " sel" : "") + '" data-mat="' + esc(a.matricula) + '" style="border-left-color:#b8bec6;">' +
+        '<div style="display:flex;justify-content:space-between;gap:6px;"><div style="font-weight:900;font-size:14px;">' + esc(a.matricula) + ' <span style="font-size:11px;color:var(--muted);font-weight:600;">' + esc(u.serie || a.modelo) + '</span></div>' +
+        '<span style="font-size:10px;color:var(--faint);">hace ' + minutosTxt(s.ultimo.edadMin) + '</span></div>' +
+        '<div class="rt-meta" style="margin-top:6px;"><span>Última señal ADS-B · ' + (u.enTierra ? "en tierra" : "en vuelo") + '</span><span>' + esc(s.depto || "") + '</span></div></div>';
+    }
     if (s.vivo) {
       var x = s.vivo.dato;
       cuerpo = '<div style="display:flex;justify-content:space-between;gap:6px;align-items:center;margin-top:5px;">' +
@@ -645,7 +673,7 @@
     if (!cont) return;
     var lista = situacion();
     if (panel === "aeronaves") {
-      var orden = { alerta: 0, atraso: 1, adsb: 2, vuelo: 3, sinpos: 4, adsbTierra: 5, tierra: 6, sin: 7 };
+      var orden = { alerta: 0, atraso: 1, adsb: 2, vuelo: 3, sinpos: 4, adsbTierra: 5, tierra: 6, ultimo: 7, sin: 8 };
       var conDatos = lista.filter(function (s) { return s.clase !== "sin"; }).sort(function (x, y) { return orden[x.clase] - orden[y.clase]; });
       var sinDatos = lista.filter(function (s) { return s.clase === "sin"; });
       cont.innerHTML = (conDatos.length ? conDatos.map(tarjeta).join("") :
@@ -738,9 +766,10 @@
   function pintarADSB(cont) {
     var hex = N.HEX_AUTORIZADOS.map(function (h) { return h.toUpperCase(); });
     var edad = adsb.consultado ? Math.round((Date.now() - adsb.consultado) / 1000) : null;
-    var estadoFuente = cfg.fuente === "servidor"
-      ? (adsb.error ? '<span class="pill pill-red">Sin datos: ' + esc(adsb.error) + '</span>' : adsb.fuente ? '<span class="pill pill-green">Fuente: ' + esc(adsb.fuente) + ' · hace ' + edad + ' s</span>' : '<span class="pill pill-amber">Consultando…</span>')
-      : '<span class="pill pill-gray">ADS-B en vivo requiere el servidor (⚙️)</span>';
+    var estadoFuente = adsb.error && !adsb.consultado ? '<span class="pill pill-red">Sin datos: ' + esc(adsb.error) + '</span>'
+      : adsb.consultado ? '<span class="pill ' + (edad < 600 ? "pill-green" : "pill-amber") + '">' + esc(adsb.fuente) + ' · actualizado hace ' + (edad < 120 ? edad + " s" : Math.round(edad / 60) + " min") + '</span>' +
+        (adsb.totalRegion ? '<span class="pill pill-gray">' + adsb.totalRegion + ' aeronaves sobre Colombia</span>' : '')
+      : '<span class="pill pill-amber">Consultando…</span>';
     cont.innerHTML =
       '<div class="aviso">🔒 <b>Filtro estricto:</b> solo se dibujan detecciones cuyo ICAO24 coincide <b>exactamente</b> con uno de los ' + hex.length + ' códigos autorizados. ' +
         'Si la fuente trae <b>"N/A"</b>, <b>"No aplica"</b>, <b>"BLOCKED"</b> o vacío, se reemplaza con la base interna (matrícula, serie, unidad e indicativo).</div>' +
@@ -791,7 +820,7 @@
       cfg = { fuente: fuenteSel, url: url, tokenLectura: $("rtTokL").value.trim(), tokenIngesta: $("rtTokI").value.trim(), intervalo: Number($("rtInt").value) || 20 };
       guardar(LS_CFG, cfg);
       if (cambioFuente) estado = cfg.fuente === "local" ? (leer(LS_LOCAL, null) || N.estadoVacio()) : (leer(LS_CACHE, null) || N.estadoVacio());
-      if (cfg.fuente === "local") { detenerSondeo(); adsb = { aeronaves: [], descartadas: 0, fuente: null, consultado: 0, error: "", fallos: [] }; aviso("Usando solo los mensajes que pegues en este teléfono", "ok"); render(); return; }
+      if (cfg.fuente === "local") { programarSondeo(); aviso("Mensajes: solo los que pegues en este teléfono · ADS-B real: activo", "ok"); render(); return; }
       fetch(url.replace(/\/+$/, "") + "/salud").then(function (r) { return r.json(); }).then(function (j) {
         aviso(j.ok ? "Servidor conectado · Claude " + (j.claude ? "configurado" : "SIN clave") + " · almacenamiento " + (j.kv ? "OK" : "SIN KV") : "El servidor respondió con error", j.ok && j.claude && j.kv ? "ok" : "warn");
       }).catch(function () { aviso("No se pudo conectar con el servidor", "err"); });
@@ -813,30 +842,52 @@
       guardar(LS_CACHE, estado); render();
     }).catch(function (e) { errorServidor = e.message; render(); });
   }
+  function aceptarADSB(j, fuentePorDefecto) {
+    // Doble filtro: quien escribió ya filtró; el navegador vuelve a validar cada registro
+    var recibidas = Array.isArray(j.aeronaves) ? j.aeronaves : [];
+    var validas = recibidas.filter(function (x) { return x && N.esRegistroAutorizado(x) && typeof x.lat === "number" && typeof x.lon === "number"; });
+    validas.forEach(function (x) { if (!Array.isArray(x.reemplazados)) x.reemplazados = []; });
+    var ultimos = {};
+    Object.keys(j.ultimos || {}).forEach(function (k) { if (N.esRegistroAutorizado(j.ultimos[k])) ultimos[k] = j.ultimos[k]; });
+    return { aeronaves: validas, ultimos: ultimos, descartadas: (j.descartadas || 0) + (recibidas.length - validas.length), totalRegion: j.totalRegion || 0,
+      fuente: j.fuente || fuentePorDefecto, consultado: j.consultadoMs || Date.now(), error: "", fallos: j.fallos || [], conCuenta: !!j.conCuenta };
+  }
+
   function sondearADSB() {
-    if (cfg.fuente !== "servidor" || !cfg.url) return Promise.resolve();
-    var u = cfg.url.replace(/\/+$/, "") + "/api/adsb" + (cfg.tokenLectura ? "?token=" + encodeURIComponent(cfg.tokenLectura) : "");
-    return fetch(u, { cache: "no-store" }).then(function (r) {
-      if (!r.ok) throw new Error(r.status === 401 ? "clave de lectura" : (r.status === 404 ? "el servidor aún no tiene /api/adsb" : "error " + r.status));
-      return r.json();
-    }).then(function (j) {
-      // Doble filtro: el servidor ya filtró y enriqueció; el navegador vuelve a validar
-      // cada ICAO24 contra la lista autorizada y descarta cualquier otro registro.
-      var recibidas = Array.isArray(j.aeronaves) ? j.aeronaves : [];
-      var validas = recibidas.filter(function (x) { return x && N.esHexAutorizado(x.hex) && typeof x.lat === "number" && typeof x.lon === "number"; });
-      validas.forEach(function (x) { var a = N.aeronave(x.matricula) || N.FLOTA.filter(function (f) { return f.hex && f.hex.toUpperCase() === String(x.hex).toUpperCase(); })[0]; if (a) x.matricula = a.matricula; if (!Array.isArray(x.reemplazados)) x.reemplazados = []; });
-      adsb = { aeronaves: validas, descartadas: (j.descartadas || 0) + (recibidas.length - validas.length), fuente: j.fuente || "sin fuente disponible", consultado: Date.now(), error: "", fallos: j.fallos || [] };
-      render(); if (panel === "adsb") pintarPanel();
-    }).catch(function (e) { adsb.error = e.message; if (panel === "adsb") pintarPanel(); });
+    var pedidos = [fetch(FIREBASE_ADSB + "?t=" + Date.now(), { cache: "no-store" }).then(function (r) { if (!r.ok) throw new Error("Firebase " + r.status); return r.json(); })
+      .then(function (j) { return j ? aceptarADSB(j, "OpenSky Network") : null; })];
+    if (cfg.fuente === "servidor" && cfg.url) {
+      var u = cfg.url.replace(/\/+$/, "") + "/api/adsb" + (cfg.tokenLectura ? "?token=" + encodeURIComponent(cfg.tokenLectura) : "");
+      pedidos.push(fetch(u, { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { return j && j.aeronaves && j.aeronaves.length ? aceptarADSB(j, j.fuente) : null; }).catch(function () { return null; }));
+    }
+    return Promise.all(pedidos.map(function (p) { return p.catch(function (e) { return { error: e.message }; }); })).then(function (res) {
+      var base = res[0];
+      if (!base || base.error) { adsb.error = base && base.error ? base.error : "sin datos todavía"; if (panel === "adsb") pintarPanel(); return; }
+      if (res[1] && res[1].aeronaves) {   // el servidor propio (receptor) complementa: gana el dato más reciente por aeronave
+        res[1].aeronaves.forEach(function (x) {
+          var i = base.aeronaves.map(function (y) { return y.matricula; }).indexOf(x.matricula);
+          if (i === -1) base.aeronaves.push(x);
+        });
+      }
+      adsb = base;
+      render(); if (panel === "adsb") pintarPanel(); if (seleccion) pintarFicha();
+    });
   }
 
   function programarSondeo() {
     detenerSondeo();
-    if (cfg.fuente !== "servidor" || !visible) return;
-    sondear(); sondearADSB();
-    timerSondeo = setInterval(function () { if (document.visibilityState === "visible") { sondear(); sondearADSB(); } }, Math.max(10, cfg.intervalo) * 1000);
+    if (!visible) return;
+    // ADS-B real (OpenSky vía GitHub Actions → Firebase): siempre, en cualquier modo
+    sondearADSB();
+    timerADSB = setInterval(function () { if (document.visibilityState === "visible") sondearADSB(); }, 20000);
+    if (cfg.fuente !== "servidor") return;
+    sondear();
+    timerSondeo = setInterval(function () { if (document.visibilityState === "visible") sondear(); }, Math.max(10, cfg.intervalo) * 1000);
   }
-  function detenerSondeo() { if (timerSondeo) { clearInterval(timerSondeo); timerSondeo = null; } }
+  function detenerSondeo() {
+    if (timerSondeo) { clearInterval(timerSondeo); timerSondeo = null; }
+    if (timerADSB) { clearInterval(timerADSB); timerADSB = null; }
+  }
 
   // ---------------------------------------------------------------
   // Render general
