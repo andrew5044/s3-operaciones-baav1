@@ -389,8 +389,17 @@
             gs: crudo[9] != null ? crudo[9] * 1.94384 : null, track: crudo[10], baro_rate: crudo[11] != null ? crudo[11] * 196.85 : null, squawk: crudo[14], seen: crudo[4] ? Math.max(0, Date.now() / 1000 - crudo[4]) : null };
     }
     var hex = hexNormalizado(primero(r, ["hex", "icao24", "icao", "mode_s", "modeS", "hex_ident", "addr"]));
-    if (!hex || !POR_HEX[hex]) return null;            // FILTRO ESTRICTO
-    var a = POR_HEX[hex];
+    if (!hex) return null;
+    var a = POR_HEX[hex], coincidencia = "icao24";
+    if (!a) {
+      // Segunda vía, también estricta: el indicativo transmitido es EXACTAMENTE una matrícula
+      // de la lista (EJC1124, EJC-1124). Cubre aeronaves cuyo ICAO24 en la tabla no coincide.
+      var csCrudo = String(primero(r, ["flight", "callsign", "call_sign", "cs"]) || "").trim().toUpperCase();
+      var m = csCrudo.match(/^EJC-?(\d{4})$/);
+      var cand = m ? MAPA_MATRICULAS[m[1]] : null;
+      if (!cand || !cand.hex) return null;             // FILTRO ESTRICTO: ni código ni matrícula
+      a = cand; coincidencia = "indicativo";
+    }
 
     var regFuente = primero(r, ["r", "reg", "registration", "matricula"]);
     var tipoFuente = primero(r, ["t", "type", "aircraft_type", "typecode", "ac_type"]);
@@ -409,6 +418,9 @@
 
     return {
       hex: hex.toUpperCase(),
+      hexTabla: a.hex ? a.hex.toUpperCase() : null,
+      coincidencia: coincidencia,                                   // "icao24" o "indicativo"
+      hexDistinto: !!(a.hex && a.hex.toLowerCase() !== hex),        // el avión transmite otro código
       matricula: a.matricula,                                       // la base interna manda siempre
       registroFuente: esValorNulo(regFuente) ? null : String(regFuente).trim(),
       serie: interno("Tipo", tipoFuente, a.serie || a.modelo),
@@ -430,14 +442,23 @@
     };
   }
 
+  /** ¿Un registro ya enriquecido pertenece a la flota autorizada? (doble validación) */
+  function esRegistroAutorizado(x) {
+    if (!x) return false;
+    if (esHexAutorizado(x.hex)) return true;
+    var n = normalizarMatricula(x.matricula);
+    var cs = String(x.callsign || "").toUpperCase().replace(/[\s-]/g, "");
+    return !!(n && x.coincidencia === "indicativo" && cs === n.replace("-", "") && aeronave(n) && aeronave(n).hex);
+  }
+
   /** Aplica el filtro estricto a una lista; devuelve aceptadas y cuántas se descartaron. */
   function filtrarADSB(lista, fuente) {
     var aceptadas = [], descartadas = 0, vistos = {};
     (lista || []).forEach(function (x) {
       var e = enriquecerADSB(x, fuente);
       if (!e) { descartadas++; return; }
-      if (vistos[e.hex]) return;
-      vistos[e.hex] = 1;
+      if (vistos[e.matricula]) return;
+      vistos[e.matricula] = 1;
       aceptadas.push(e);
     });
     return { aeronaves: aceptadas, descartadas: descartadas };
@@ -450,7 +471,8 @@
     minutosVuelo: minutosVuelo, posicionEstimada: posicionEstimada,
     estadoVacio: estadoVacio, aplicarEventos: aplicarEventos, interpretarLocal: interpretarLocal,
     HEX_AUTORIZADOS: HEX_AUTORIZADOS, esValorNulo: esValorNulo, hexNormalizado: hexNormalizado,
-    esHexAutorizado: esHexAutorizado, enriquecerADSB: enriquecerADSB, filtrarADSB: filtrarADSB
+    esHexAutorizado: esHexAutorizado, enriquecerADSB: enriquecerADSB, filtrarADSB: filtrarADSB,
+    esRegistroAutorizado: esRegistroAutorizado
   };
   raiz.RastreoNucleo = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
