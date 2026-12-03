@@ -1,6 +1,7 @@
-name: Radar ADS-B (OpenSky → Firebase)
+name: Radar ADS-B (adsb.fi + OpenSky → Firebase)
 
-# Mantiene el radar alimentado con datos ADS-B reales de OpenSky Network.
+# Mantiene el radar alimentado con datos ADS-B reales de adsb.fi (sin censura,
+# búsqueda por los ICAO24 de la flota) y OpenSky Network.
 # Cada ejecución corre ~5 h 40 min: consulta cada 11 min sin cuenta de OpenSky,
 # o cada 90 s si se agregan los secretos OPENSKY_CLIENT_ID y OPENSKY_CLIENT_SECRET;
 # el horario vuelve a lanzarla para que no haya cortes.
@@ -25,7 +26,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - name: OpenSky → filtro de la flota → Firebase
+      - name: adsb.fi + OpenSky → filtro de la flota → Firebase
         env:
           OPENSKY_CLIENT_ID: ${{ secrets.OPENSKY_CLIENT_ID }}
           OPENSKY_CLIENT_SECRET: ${{ secrets.OPENSKY_CLIENT_SECRET }}

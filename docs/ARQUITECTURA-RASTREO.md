@@ -261,6 +261,8 @@ Fuentes ADS-B (en orden)            Worker /api/adsb                      App (R
 
 > Prueba real del 1-dic-2026 desde Cloudflare: adsb.lol respondió 429, airplanes.live y adsb.fi 403, y OpenSky no aceptó la conexión (522). Sin receptor propio ni ADS-B Exchange de pago, `/api/adsb` probablemente vendrá vacío. El mapa sigue funcionando con la posición estimada por mensajes.
 
+> **3-dic-2026 · adsb.fi en GitHub Actions.** El proceso `rastreo/opensky-a-firebase.js` consulta en cada ciclo, además de OpenSky, `opendata.adsb.fi/api/v2/hex/<ICAO24 de la flota>`. adsb.fi es una red comunitaria **sin censura LADD/militar**, y la búsqueda por hex cubre todo el país sin depender de la zona de OpenSky. Ese día, el EJC-1108 (0ACA88) que Flightradar24 mostraba como «N/A» cerca de Sucre lo tenía adsb.fi con indicativo `EJC1108`, y OpenSky no (además, la zona central de OpenSky deja fuera el norte). Cada fuente se consulta por separado: si una falla, la otra sigue. Por matrícula gana la posición más reciente.
+
 ### 11.5 Unidad e indicativo
 En `rastreo/flota-autorizada.json`, llena `unidad` (escuadrón o unidad) y `callsign` (indicativo de radio) para cada aeronave. Luego ejecuta `python3 rastreo/construir.py`. Con esos datos:
 - La ficha muestra la unidad y el indicativo reales.
