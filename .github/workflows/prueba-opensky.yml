@@ -1,17 +1,12 @@
-name: Prueba de acceso a OpenSky (temporal)
-on:
-  push:
-    branches: [prueba-opensky]
+name: prueba-opensky
+on: { push: { branches: [prueba-opensky] } }
 jobs:
-  prueba:
+  p:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
     steps:
-      - name: Consultar OpenSky (Colombia) y Firebase
-        run: |
-          set +e
-          echo "== OpenSky =="
-          curl -s -m 40 -o os.json -w "HTTP %{http_code} en %{time_total}s\n" "https://opensky-network.org/api/states/all?lamin=-4.5&lomin=-80&lamax=13.5&lomax=-66.5"
-          python3 -c "import json;d=json.load(open('os.json'));s=d.get('states') or [];print('aeronaves:',len(s));print([x[0]+' '+(x[1] or '').strip() for x in s if (x[1] or '').startswith('EJC')])" 2>&1 | head -5
-          echo "== Firebase (lectura) =="
-          curl -s -m 20 -o /dev/null -w "HTTP %{http_code}\n" "https://baav1-d1225-default-rtdb.firebaseio.com/.json?shallow=true"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - run: node rastreo/opensky-a-firebase.js
+        env: { DURACION_MIN: "0.3", INTERVALO_S: "15" }
+      - run: curl -s "https://baav1-d1225-default-rtdb.firebaseio.com/radar_adsb.json" | head -c 900
