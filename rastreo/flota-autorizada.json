@@ -1,12 +1,12 @@
 {
   "_descripcion": "Lista ÚNICA de aeronaves autorizadas en el Radar. Solo se dibujan detecciones ADS-B cuyo ICAO24 (hex) esté aquí. Los campos 'unidad' y 'callsign' reemplazan cualquier 'N/A' o 'No aplica' que llegue de la fuente. Para editar: cambia los valores y ejecuta python3 rastreo/construir.py.",
   "aeronaves": [
-    { "hex": "0ACA53", "matricula": "EJC 1106", "serie": "AC90", "modelo": "TC-690C", "unidad": null, "callsign": null },
+    { "hex": "0AC40A", "matricula": "EJC 1106", "serie": "AC90", "modelo": "TC-690C", "unidad": null, "callsign": null },
     { "hex": "0ACA88", "matricula": "EJC 1108", "serie": "AC90", "modelo": "TC-690D", "unidad": null, "callsign": null },
     { "hex": "0AC9C6", "matricula": "EJC 1101", "serie": "B350", "modelo": "B350", "unidad": null, "callsign": null },
     { "hex": "0AC9FC", "matricula": "EJC 1116", "serie": "BE9L", "modelo": "C-90", "unidad": null, "callsign": null },
     { "hex": "0ACA87", "matricula": "EJC 1117", "serie": "BE20", "modelo": "B-200", "unidad": null, "callsign": null },
-    { "hex": "0AC40A", "matricula": "EJC 1118", "serie": "BE20", "modelo": "B-200", "unidad": null, "callsign": null },
+    { "hex": null, "matricula": "EJC 1118", "serie": "BE20", "modelo": "B-200", "unidad": null, "callsign": null },
     { "hex": "0AC0F1", "matricula": "EJC 1124", "serie": "BE20", "modelo": "B-200", "unidad": null, "callsign": null },
     { "hex": "0ACA4E", "matricula": "EJC 1120", "serie": "B350", "modelo": "B-350", "unidad": null, "callsign": null },
     { "hex": "0ACA4B", "matricula": "EJC 1125", "serie": "B350", "modelo": "B-350", "unidad": null, "callsign": null },

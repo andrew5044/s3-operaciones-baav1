@@ -852,13 +852,23 @@
       guardar(LS_CACHE, estado); render();
     }).catch(function (e) { errorServidor = e.message; render(); });
   }
+  function remapear(x) {
+    var a = N.FLOTA.filter(function (f) { return f.hex && f.hex.toUpperCase() === String(x.hex).toUpperCase(); })[0];
+    if (a) { x.matricula = a.matricula; x.serie = a.serie || x.serie; x.modelo = a.modelo || x.modelo; x.coincidencia = "icao24"; x.hexDistinto = false; x.hexTabla = a.hex.toUpperCase(); }
+    return x;
+  }
+
   function aceptarADSB(j, fuentePorDefecto) {
     // Doble filtro: quien escribió ya filtró; el navegador vuelve a validar cada registro
     var recibidas = Array.isArray(j.aeronaves) ? j.aeronaves : [];
     var validas = recibidas.filter(function (x) { return x && N.esRegistroAutorizado(x) && typeof x.lat === "number" && typeof x.lon === "number"; });
-    validas.forEach(function (x) { if (!Array.isArray(x.reemplazados)) x.reemplazados = []; });
+    validas.forEach(function (x) { if (!Array.isArray(x.reemplazados)) x.reemplazados = []; remapear(x); });
     var ultimos = {};
-    Object.keys(j.ultimos || {}).forEach(function (k) { if (N.esRegistroAutorizado(j.ultimos[k])) ultimos[k] = j.ultimos[k]; });
+    Object.keys(j.ultimos || {}).forEach(function (k) {
+      var u = j.ultimos[k]; if (!N.esRegistroAutorizado(u)) return;
+      remapear(u); var clave = String(u.matricula).replace(/\W/g, "");
+      if (!ultimos[clave] || (ultimos[clave].vistoMs || 0) < (u.vistoMs || 0)) ultimos[clave] = u;
+    });
     return { aeronaves: validas, ultimos: ultimos, descartadas: (j.descartadas || 0) + (recibidas.length - validas.length), totalRegion: j.totalRegion || 0,
       fuente: j.fuente || fuentePorDefecto, consultado: j.consultadoMs || Date.now(), error: "", fallos: j.fallos || [], conCuenta: !!j.conCuenta };
   }

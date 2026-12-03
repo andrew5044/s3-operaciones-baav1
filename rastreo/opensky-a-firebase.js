@@ -84,7 +84,12 @@ async function ciclo(ultimos) {
 
 (async () => {
   const inicio = Date.now();
-  const ultimos = await leerUltimos();
+  // Limpia entradas guardadas con una tabla anterior: solo quedan las que hoy siguen autorizadas
+  const crudos = await leerUltimos(), ultimos = {};
+  Object.values(crudos).forEach(u => {
+    const r = N.filtrarADSB([{ hex: u.hex, flight: u.callsign, lat: u.lat, lon: u.lon, alt_baro: u.enTierra ? "ground" : u.altitudFt, gs: u.velocidadKt, track: u.rumbo }], "OpenSky Network").aeronaves[0];
+    if (r) ultimos[r.matricula.replace(/\W/g, "")] = Object.assign({}, u, r, { vistoMs: u.vistoMs });
+  });
   log(`Inicio · ${CON_CUENTA ? "con cuenta OpenSky" : "sin cuenta (anónimo)"} · cada ${INTERVALO_S} s · ${N.HEX_AUTORIZADOS.length} ICAO24 autorizados`);
   while (Date.now() - inicio < DURACION_MS) {
     let extra = 0;
