@@ -346,12 +346,111 @@
     return { es_operativo: eventos.length > 0, eventos: eventos, ambiguedades: [] };
   }
 
+
+  // ---------------------------------------------------------------
+  // ADS-B: FILTRO ESTRICTO POR ICAO24 + SOBRESCRITURA DE "N/A"
+  // Solo pasan los hex de rastreo/flota-autorizada.json. Cualquier
+  // valor vacío o del tipo "N/A", "No aplica", "BLOCKED"… se reemplaza
+  // con los datos internos (matrícula, serie, unidad, indicativo).
+  // ---------------------------------------------------------------
+  var POR_HEX = {};
+  FLOTA.forEach(function (a) { if (a.hex) POR_HEX[a.hex.toLowerCase()] = a; });
+  var HEX_AUTORIZADOS = Object.keys(POR_HEX);
+  var VALOR_NULO = /^(n\s*\/\s*a|na|no\s+aplica|no\s+disponible|not\s+available|unknown|desconocid[oa]|blocked|bloquead[oa]|restricted|restringid[oa]|private|privad[oa]|none|null|undefined|sin\s+datos|-+|\?+|0{6})$/i;
+
+  function esValorNulo(v) {
+    if (v === null || v === undefined) return true;
+    var s = String(v).trim();
+    return s === "" || VALOR_NULO.test(s);
+  }
+  /** ICAO24 válido de 6 dígitos hex. Las direcciones no ICAO (TIS-B "~xxxxxx") se rechazan. */
+  function hexNormalizado(h) {
+    var s = String(h == null ? "" : h).trim().toLowerCase();
+    if (s.charAt(0) === "~") return null;
+    return /^[0-9a-f]{6}$/.test(s) ? s : null;
+  }
+  function esHexAutorizado(h) { var x = hexNormalizado(h); return !!(x && POR_HEX[x]); }
+  function primero(obj, claves) {
+    for (var i = 0; i < claves.length; i++) if (obj[claves[i]] !== undefined && obj[claves[i]] !== null && obj[claves[i]] !== "") return obj[claves[i]];
+    return null;
+  }
+  function numero(v) { var n = Number(v); return v === null || v === undefined || v === "" || isNaN(n) ? null : n; }
+
+  /**
+   * Convierte un registro de cualquier fuente (ADS-B v2 de adsb.lol / airplanes.live /
+   * adsb.fi / ADS-B Exchange, vector de OpenSky o un objeto con campos tipo reg/type/callsign)
+   * a un formato único, SOLO si su ICAO24 está autorizado. Devuelve null en caso contrario.
+   */
+  function enriquecerADSB(crudo, fuente) {
+    if (!crudo) return null;
+    var r = crudo;
+    if (Array.isArray(crudo)) { // OpenSky state vector
+      r = { hex: crudo[0], flight: crudo[1], lon: crudo[5], lat: crudo[6], alt_baro: crudo[8] ? "ground" : (crudo[7] != null ? crudo[7] * 3.28084 : null),
+            gs: crudo[9] != null ? crudo[9] * 1.94384 : null, track: crudo[10], baro_rate: crudo[11] != null ? crudo[11] * 196.85 : null, squawk: crudo[14], seen: crudo[4] ? Math.max(0, Date.now() / 1000 - crudo[4]) : null };
+    }
+    var hex = hexNormalizado(primero(r, ["hex", "icao24", "icao", "mode_s", "modeS", "hex_ident", "addr"]));
+    if (!hex || !POR_HEX[hex]) return null;            // FILTRO ESTRICTO
+    var a = POR_HEX[hex];
+
+    var regFuente = primero(r, ["r", "reg", "registration", "matricula"]);
+    var tipoFuente = primero(r, ["t", "type", "aircraft_type", "typecode", "ac_type"]);
+    var csFuente = primero(r, ["flight", "callsign", "call_sign", "cs"]);
+    var opFuente = primero(r, ["ownOp", "operator", "airline", "op"]);
+    var altRaw = primero(r, ["alt_baro", "alt", "altitude", "baro_altitude"]);
+    var enTierra = altRaw === "ground" || r.on_ground === true || r.gnd === true || r.ground === true;
+    var reemplazados = [];
+    function interno(campo, valorFuente, valorInterno) {
+      if (esValorNulo(valorFuente)) { if (valorInterno) reemplazados.push({ campo: campo, fuente: valorFuente == null ? "" : String(valorFuente), interno: valorInterno }); return valorInterno; }
+      return String(valorFuente).trim();
+    }
+    if (esValorNulo(regFuente)) reemplazados.push({ campo: "Matrícula", fuente: regFuente == null ? "" : String(regFuente), interno: a.matricula });
+    var lat = numero(primero(r, ["lat", "latitude"])), lon = numero(primero(r, ["lon", "lng", "longitude"]));
+    if ((lat === null || lon === null) && r.lastPosition) { lat = numero(r.lastPosition.lat); lon = numero(r.lastPosition.lon); }
+
+    return {
+      hex: hex.toUpperCase(),
+      matricula: a.matricula,                                       // la base interna manda siempre
+      registroFuente: esValorNulo(regFuente) ? null : String(regFuente).trim(),
+      serie: interno("Tipo", tipoFuente, a.serie || a.modelo),
+      modelo: a.modeloRadar || a.modelo,
+      callsign: interno("Indicativo", csFuente, a.callsign || a.matricula.replace("-", "")),
+      unidad: interno("Operador / unidad", opFuente, a.unidad ? "Ejército Nacional · " + a.unidad : "Ejército Nacional de Colombia"),
+      lat: lat, lon: lon,
+      altitudFt: enTierra ? 0 : (numero(altRaw) !== null ? Math.round(numero(altRaw)) : null),
+      enTierra: !!enTierra,
+      velocidadKt: numero(primero(r, ["gs", "gspeed", "ground_speed", "speed", "velocity"])),
+      rumbo: numero(primero(r, ["track", "true_heading", "heading", "trak"])),
+      vsFpm: numero(primero(r, ["baro_rate", "geom_rate", "vspeed", "vertical_rate"])),
+      squawk: esValorNulo(primero(r, ["squawk", "sqk"])) ? null : String(primero(r, ["squawk", "sqk"])),
+      emergencia: r.emergency && r.emergency !== "none" ? String(r.emergency) : null,
+      segundosDesdeContacto: numero(primero(r, ["seen_pos", "seen", "age"])),
+      mlat: Array.isArray(r.mlat) ? r.mlat.length > 0 : !!r.mlat,
+      fuente: fuente || primero(r, ["fuente", "source", "src"]) || "ADS-B",
+      reemplazados: reemplazados
+    };
+  }
+
+  /** Aplica el filtro estricto a una lista; devuelve aceptadas y cuántas se descartaron. */
+  function filtrarADSB(lista, fuente) {
+    var aceptadas = [], descartadas = 0, vistos = {};
+    (lista || []).forEach(function (x) {
+      var e = enriquecerADSB(x, fuente);
+      if (!e) { descartadas++; return; }
+      if (vistos[e.hex]) return;
+      vistos[e.hex] = 1;
+      aceptadas.push(e);
+    });
+    return { aeronaves: aceptadas, descartadas: descartadas };
+  }
+
   var api = {
     FLOTA: FLOTA, AERODROMOS: AERODROMOS, VELOCIDAD_KT: VELOCIDAD_KT, TIPOS_EVENTO: TIPOS_EVENTO, ESTADOS: ESTADOS,
     normalizarMatricula: normalizarMatricula, aeronave: aeronave, icaoValido: icaoValido,
     isoColombia: isoColombia, horaAMs: horaAMs, distanciaNM: distanciaNM, puntoIntermedio: puntoIntermedio,
     minutosVuelo: minutosVuelo, posicionEstimada: posicionEstimada,
-    estadoVacio: estadoVacio, aplicarEventos: aplicarEventos, interpretarLocal: interpretarLocal
+    estadoVacio: estadoVacio, aplicarEventos: aplicarEventos, interpretarLocal: interpretarLocal,
+    HEX_AUTORIZADOS: HEX_AUTORIZADOS, esValorNulo: esValorNulo, hexNormalizado: hexNormalizado,
+    esHexAutorizado: esHexAutorizado, enriquecerADSB: enriquecerADSB, filtrarADSB: filtrarADSB
   };
   raiz.RastreoNucleo = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

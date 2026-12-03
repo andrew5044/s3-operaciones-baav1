@@ -10,14 +10,9 @@ import json, re, pathlib
 RAIZ = pathlib.Path(__file__).resolve().parent.parent
 R = RAIZ / "rastreo"
 
-# Códigos ADS-B (ICAO24) de la flota
-HEX = {
-    "EJC-1106": "0ACA53", "EJC-1108": "0ACA88", "EJC-1101": "0AC9C6", "EJC-1116": "0AC9FC",
-    "EJC-1117": "0ACA87", "EJC-1118": "0AC40A", "EJC-1124": "0AC0F1", "EJC-1120": "0ACA4E",
-    "EJC-1125": "0ACA4B", "EJC-1126": "0AC10B", "EJC-1132": "0ACA48", "EJC-1133": "0ACA47",
-    "EJC-1134": "0AC74F", "EJC-1135": "0AC74E", "EJC-1136": "0AC74D", "EJC-1138": "0AC74C",
-    "EJC-1139": "0AC343", "EJC-1140": "0AC385", "EJC-1146": "0AC74A", "EJC-1147": "0AC749",
-}
+# Diccionario de aeronaves autorizadas (ICAO24 → datos internos)
+autorizada = json.loads((R / "flota-autorizada.json").read_text(encoding="utf-8"))["aeronaves"]
+POR_NUM = {re.sub(r"\D", "", a["matricula"]): a for a in autorizada}
 
 html = (RAIZ / "index.html").read_text(encoding="utf-8")
 
@@ -31,7 +26,10 @@ for l in html[i:j].split("\n"):
     if not m:
         continue
     d = json.loads(m.group(0))
-    flota.append({"matricula": d["matricula"], "modelo": d["modelo"], "tipo": d["tipoSpecs"], "hex": HEX.get(d["matricula"])})
+    x = POR_NUM.get(re.sub(r"\D", "", d["matricula"]), {})
+    flota.append({"matricula": d["matricula"], "modelo": d["modelo"], "tipo": d["tipoSpecs"],
+                  "hex": (x.get("hex") or "").upper() or None, "serie": x.get("serie"),
+                  "modeloRadar": x.get("modelo"), "unidad": x.get("unidad"), "callsign": x.get("callsign")})
 flota.sort(key=lambda a: a["matricula"])
 
 nucleo = (R / "nucleo.plantilla.js").read_text(encoding="utf-8")
@@ -49,4 +47,4 @@ worker = worker.replace('/*__PROMPT__*/""', json.dumps(prompt, ensure_ascii=Fals
 worker = worker.replace("/*__ESQUEMA__*/{}", json.dumps(esquema, ensure_ascii=False, indent=2))
 (R / "worker.js").write_text(worker, encoding="utf-8")
 
-print(f"OK · {len(flota)} aeronaves · {len(aerodromos)} aeródromos · nucleo.js y worker.js generados")
+print(f"OK · {len(flota)} aeronaves · {sum(1 for a in flota if a['hex'])} con ICAO24 · {len(aerodromos)} aeródromos · nucleo.js y worker.js generados")

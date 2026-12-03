@@ -7,6 +7,7 @@
      POST /telegram            Webhook del bot (cabecera X-Telegram-Bot-Api-Secret-Token)
      POST /api/mensajes        Ingesta manual (Authorization: Bearer INGEST_TOKEN)  {texto, fecha?}
      GET  /api/vuelos          Estado para el mapa (?token=READ_TOKEN si está configurado)
+     GET  /api/adsb            ADS-B en vivo SOLO de la flota autorizada, con "N/A" reemplazados
      POST /api/reiniciar       Borra el estado (Authorization: Bearer INGEST_TOKEN)
      GET  /salud               Comprobación rápida
 
@@ -18,6 +19,10 @@
      TELEGRAM_CHAT_IDS  (opcional) ids de chat permitidos, separados por coma
      ORIGEN_PERMITIDO   (opcional) por defecto https://andrew5044.github.io
      MODELO             (opcional) por defecto claude-haiku-5-5
+     ADSB_FUENTES       (opcional) orden de fuentes: receptor,adsbx,adsblol,airplaneslive,adsbfi
+     ADSB_RECEPTOR_URL  (opcional) aircraft.json de un receptor propio (tar1090/readsb)
+     ADSBX_RAPIDAPI_KEY (opcional, secreto) clave de ADS-B Exchange en RapidAPI (de pago)
+     ADSB_CACHE_S       (opcional) segundos de caché de /api/adsb, por defecto 15
    Enlace KV: RASTREO
    El bot NUNCA escribe en el grupo: solo lee.
    ===================================================================== */
@@ -35,7 +40,7 @@
 (function (raiz) {
   "use strict";
 
-  var FLOTA = [{"matricula": "EJC-1101", "modelo": "B-350", "tipo": "B-350", "hex": "0AC9C6"}, {"matricula": "EJC-1106", "modelo": "TC-690C", "tipo": "TC-690", "hex": "0ACA53"}, {"matricula": "EJC-1108", "modelo": "TC-690D", "tipo": "TC-690", "hex": "0ACA88"}, {"matricula": "EJC-1109", "modelo": "TC-690B", "tipo": "TC-690", "hex": null}, {"matricula": "EJC-1111", "modelo": "TC-690", "tipo": "TC-690", "hex": null}, {"matricula": "EJC-1115", "modelo": "TC-690", "tipo": "TC-690", "hex": null}, {"matricula": "EJC-1116", "modelo": "C-90", "tipo": "C-90", "hex": "0AC9FC"}, {"matricula": "EJC-1117", "modelo": "B-200", "tipo": "B-200", "hex": "0ACA87"}, {"matricula": "EJC-1118", "modelo": "B-200", "tipo": "B-200", "hex": "0AC40A"}, {"matricula": "EJC-1120", "modelo": "B-350", "tipo": "B-350", "hex": "0ACA4E"}, {"matricula": "EJC-1122", "modelo": "C-212", "tipo": "C-212", "hex": null}, {"matricula": "EJC-1123", "modelo": "C-212", "tipo": "C-212", "hex": null}, {"matricula": "EJC-1124", "modelo": "B-200", "tipo": "B-200", "hex": "0AC0F1"}, {"matricula": "EJC-1125", "modelo": "B-350", "tipo": "B-350", "hex": "0ACA4B"}, {"matricula": "EJC-1126", "modelo": "B-350", "tipo": "B-350", "hex": "0AC10B"}, {"matricula": "EJC-1129", "modelo": "C-212", "tipo": "C-212", "hex": null}, {"matricula": "EJC-1132", "modelo": "C-208B", "tipo": "C-208B", "hex": "0ACA48"}, {"matricula": "EJC-1133", "modelo": "C-208B", "tipo": "C-208B", "hex": "0ACA47"}, {"matricula": "EJC-1134", "modelo": "C-208B", "tipo": "C-208B", "hex": "0AC74F"}, {"matricula": "EJC-1135", "modelo": "C-208B", "tipo": "C-208B", "hex": "0AC74E"}, {"matricula": "EJC-1136", "modelo": "C-208B", "tipo": "C-208B", "hex": "0AC74D"}, {"matricula": "EJC-1138", "modelo": "C-208B EX", "tipo": "C-208B", "hex": "0AC74C"}, {"matricula": "EJC-1139", "modelo": "C-208B EX", "tipo": "C-208B", "hex": "0AC343"}, {"matricula": "EJC-1140", "modelo": "C-208B EX", "tipo": "C-208B", "hex": "0AC385"}, {"matricula": "EJC-1146", "modelo": "AN-32 A", "tipo": "AN-32", "hex": "0AC74A"}, {"matricula": "EJC-1147", "modelo": "AN-32 B", "tipo": "AN-32", "hex": "0AC749"}];
+  var FLOTA = [{"matricula": "EJC-1101", "modelo": "B-350", "tipo": "B-350", "hex": "0AC9C6", "serie": "B350", "modeloRadar": "B350", "unidad": null, "callsign": null}, {"matricula": "EJC-1106", "modelo": "TC-690C", "tipo": "TC-690", "hex": "0ACA53", "serie": "AC90", "modeloRadar": "TC-690C", "unidad": null, "callsign": null}, {"matricula": "EJC-1108", "modelo": "TC-690D", "tipo": "TC-690", "hex": "0ACA88", "serie": "AC90", "modeloRadar": "TC-690D", "unidad": null, "callsign": null}, {"matricula": "EJC-1109", "modelo": "TC-690B", "tipo": "TC-690", "hex": null, "serie": null, "modeloRadar": null, "unidad": null, "callsign": null}, {"matricula": "EJC-1111", "modelo": "TC-690", "tipo": "TC-690", "hex": null, "serie": null, "modeloRadar": null, "unidad": null, "callsign": null}, {"matricula": "EJC-1115", "modelo": "TC-690", "tipo": "TC-690", "hex": null, "serie": null, "modeloRadar": null, "unidad": null, "callsign": null}, {"matricula": "EJC-1116", "modelo": "C-90", "tipo": "C-90", "hex": "0AC9FC", "serie": "BE9L", "modeloRadar": "C-90", "unidad": null, "callsign": null}, {"matricula": "EJC-1117", "modelo": "B-200", "tipo": "B-200", "hex": "0ACA87", "serie": "BE20", "modeloRadar": "B-200", "unidad": null, "callsign": null}, {"matricula": "EJC-1118", "modelo": "B-200", "tipo": "B-200", "hex": "0AC40A", "serie": "BE20", "modeloRadar": "B-200", "unidad": null, "callsign": null}, {"matricula": "EJC-1120", "modelo": "B-350", "tipo": "B-350", "hex": "0ACA4E", "serie": "B350", "modeloRadar": "B-350", "unidad": null, "callsign": null}, {"matricula": "EJC-1122", "modelo": "C-212", "tipo": "C-212", "hex": null, "serie": null, "modeloRadar": null, "unidad": null, "callsign": null}, {"matricula": "EJC-1123", "modelo": "C-212", "tipo": "C-212", "hex": null, "serie": null, "modeloRadar": null, "unidad": null, "callsign": null}, {"matricula": "EJC-1124", "modelo": "B-200", "tipo": "B-200", "hex": "0AC0F1", "serie": "BE20", "modeloRadar": "B-200", "unidad": null, "callsign": null}, {"matricula": "EJC-1125", "modelo": "B-350", "tipo": "B-350", "hex": "0ACA4B", "serie": "B350", "modeloRadar": "B-350", "unidad": null, "callsign": null}, {"matricula": "EJC-1126", "modelo": "B-350", "tipo": "B-350", "hex": "0AC10B", "serie": "B350", "modeloRadar": "B-350", "unidad": null, "callsign": null}, {"matricula": "EJC-1129", "modelo": "C-212", "tipo": "C-212", "hex": null, "serie": null, "modeloRadar": null, "unidad": null, "callsign": null}, {"matricula": "EJC-1132", "modelo": "C-208B", "tipo": "C-208B", "hex": "0ACA48", "serie": "C208B", "modeloRadar": "C208B", "unidad": null, "callsign": null}, {"matricula": "EJC-1133", "modelo": "C-208B", "tipo": "C-208B", "hex": "0ACA47", "serie": "C208B", "modeloRadar": "C208B", "unidad": null, "callsign": null}, {"matricula": "EJC-1134", "modelo": "C-208B", "tipo": "C-208B", "hex": "0AC74F", "serie": "C208B", "modeloRadar": "C208B", "unidad": null, "callsign": null}, {"matricula": "EJC-1135", "modelo": "C-208B", "tipo": "C-208B", "hex": "0AC74E", "serie": "C208B", "modeloRadar": "C208B", "unidad": null, "callsign": null}, {"matricula": "EJC-1136", "modelo": "C-208B", "tipo": "C-208B", "hex": "0AC74D", "serie": "C208B", "modeloRadar": "C208B", "unidad": null, "callsign": null}, {"matricula": "EJC-1138", "modelo": "C-208B EX", "tipo": "C-208B", "hex": "0AC74C", "serie": "C208B EX", "modeloRadar": "C208B EX", "unidad": null, "callsign": null}, {"matricula": "EJC-1139", "modelo": "C-208B EX", "tipo": "C-208B", "hex": "0AC343", "serie": "C208B EX", "modeloRadar": "C208B EX", "unidad": null, "callsign": null}, {"matricula": "EJC-1140", "modelo": "C-208B EX", "tipo": "C-208B", "hex": "0AC385", "serie": "C208B EX", "modeloRadar": "C208B EX", "unidad": null, "callsign": null}, {"matricula": "EJC-1146", "modelo": "AN-32 A", "tipo": "AN-32", "hex": "0AC74A", "serie": "AN-32A", "modeloRadar": "AN-32A", "unidad": null, "callsign": null}, {"matricula": "EJC-1147", "modelo": "AN-32 B", "tipo": "AN-32", "hex": "0AC749", "serie": "AN-32B", "modeloRadar": "AN-32B", "unidad": null, "callsign": null}];
   var AERODROMOS = {"SKAD": {"nombre": "Acandí", "lat": 8.4978, "lon": -77.2741}, "SKAG": {"nombre": "Aguachica", "lat": 8.247, "lon": -73.5814}, "SKAP": {"nombre": "Apiay", "lat": 4.0761, "lon": -73.5627}, "SKAC": {"nombre": "Araracuara", "lat": -0.6009, "lon": -72.398}, "SKUC": {"nombre": "Arauca", "lat": 7.0689, "lon": -70.7369}, "SKAR": {"nombre": "Armenia", "lat": 4.4528, "lon": -75.7664}, "SKBS": {"nombre": "Bahía Solano", "lat": 6.2029, "lon": -77.3947}, "SKEJ": {"nombre": "Barrancabermeja", "lat": 7.0243, "lon": -73.8068}, "SKBM": {"nombre": "Barranco Minas", "lat": 3.4907, "lon": -69.8082}, "SKBQ": {"nombre": "Barranquilla", "lat": 10.8896, "lon": -74.7808}, "SKBO": {"nombre": "Bogotá", "lat": 4.7016, "lon": -74.1469}, "SKBG": {"nombre": "Bucaramanga", "lat": 7.1265, "lon": -73.1848}, "SKBU": {"nombre": "Buenaventura", "lat": 3.8196, "lon": -76.9898}, "SKBN": {"nombre": "Buenavista", "lat": 10.8879, "lon": -72.9004}, "SKCL": {"nombre": "Cali", "lat": 3.5427, "lon": -76.3819}, "SKLC": {"nombre": "Carepa", "lat": 7.812, "lon": -76.7164}, "SKCI": {"nombre": "Carimagua", "lat": 4.5642, "lon": -71.3364}, "SKCG": {"nombre": "Cartagena", "lat": 10.4424, "lon": -75.513}, "SKGO": {"nombre": "Cartago", "lat": 4.7582, "lon": -75.9557}, "SKCU": {"nombre": "Caucasia", "lat": 7.9685, "lon": -75.1985}, "SKHA": {"nombre": "Chaparral", "lat": 3.7243, "lon": -75.4658}, "SKGY": {"nombre": "Chía", "lat": 4.8123, "lon": -74.0649}, "SKBR": {"nombre": "Ciénaga de Oro", "lat": 8.8853, "lon": -75.6822}, "SKCM": {"nombre": "Cimitarra", "lat": 6.3675, "lon": -73.9707}, "SKCD": {"nombre": "Condoto", "lat": 5.072, "lon": -76.6764}, "SKCZ": {"nombre": "Corozal", "lat": 9.3327, "lon": -75.2856}, "SKCV": {"nombre": "Coveñas", "lat": 9.4009, "lon": -75.6913}, "SKCN": {"nombre": "Cravo Norte", "lat": 6.3164, "lon": -70.2114}, "SKCC": {"nombre": "Cúcuta", "lat": 7.9276, "lon": -72.5115}, "SKUM": {"nombre": "Cumaribo", "lat": 4.4483, "lon": -69.7807}, "SKBC": {"nombre": "El Banco", "lat": 9.0455, "lon": -73.9749}, "SKYP": {"nombre": "Yopal", "lat": 5.3191, "lon": -72.384}, "SKFL": {"nombre": "Florencia", "lat": 1.5892, "lon": -75.5644}, "SKGI": {"nombre": "Girardot", "lat": 4.2762, "lon": -74.7967}, "SKGB": {"nombre": "Guabito", "lat": 3.459, "lon": -76.4966}, "SKGP": {"nombre": "Guapi", "lat": 2.5701, "lon": -77.898}, "SKIB": {"nombre": "Ibagué", "lat": 4.4216, "lon": -75.1333}, "SKIP": {"nombre": "Ipiales", "lat": 0.8619, "lon": -77.6718}, "SKLB": {"nombre": "La Jagua de Ibirico", "lat": 9.5878, "lon": -73.4553}, "SKJC": {"nombre": "Juanchaco", "lat": 3.934, "lon": -77.3615}, "SKGA": {"nombre": "La Gaviota", "lat": 4.5505, "lon": -70.9254}, "SKNA": {"nombre": "La Macarena", "lat": 2.1757, "lon": -73.7867}, "SKLM": {"nombre": "La Mina", "lat": 11.2325, "lon": -72.4901}, "SKLR": {"nombre": "Larandia", "lat": 1.4544, "lon": -75.4754}, "SKLT": {"nombre": "Leticia", "lat": -4.1911, "lon": -69.942}, "SKMA": {"nombre": "Madrid", "lat": 4.728, "lon": -74.2756}, "SKMG": {"nombre": "Magangué", "lat": 9.2847, "lon": -74.8461}, "SKMJ": {"nombre": "Maicao", "lat": 11.3899, "lon": -72.2392}, "SKMZ": {"nombre": "Manizales", "lat": 5.0296, "lon": -75.4647}, "SKQU": {"nombre": "Mariquita", "lat": 5.2126, "lon": -74.8836}, "SKMD": {"nombre": "Medellín", "lat": 6.2197, "lon": -75.5906}, "SKME": {"nombre": "Melgar", "lat": 4.2164, "lon": -74.635}, "SKMF": {"nombre": "Miraflores", "lat": 1.35, "lon": -71.9444}, "SKMU": {"nombre": "Mitú", "lat": 1.2537, "lon": -70.2339}, "SKMP": {"nombre": "Mompós", "lat": 9.2583, "lon": -74.4384}, "SKMR": {"nombre": "Montería", "lat": 8.8237, "lon": -75.8258}, "SKMO": {"nombre": "Morelia", "lat": 3.7505, "lon": -71.4561}, "SKNV": {"nombre": "Neiva", "lat": 2.9501, "lon": -75.294}, "SKNQ": {"nombre": "Nuquí", "lat": 5.7103, "lon": -77.2619}, "SKOC": {"nombre": "Ocaña", "lat": 8.3151, "lon": -73.3583}, "SKOE": {"nombre": "Orocué", "lat": 4.7904, "lon": -71.3482}, "SKPA": {"nombre": "Paipa", "lat": 5.7645, "lon": -73.1054}, "SKPQ": {"nombre": "Palanquero", "lat": 5.4836, "lon": -74.6574}, "SKPS": {"nombre": "Pasto", "lat": 1.3967, "lon": -77.2909}, "SKPZ": {"nombre": "Paz de Ariporo", "lat": 5.8761, "lon": -71.8867}, "SKPE": {"nombre": "Pereira", "lat": 4.8127, "lon": -75.7395}, "SKPI": {"nombre": "Pitalito", "lat": 1.8578, "lon": -76.0857}, "SKPP": {"nombre": "Popayán", "lat": 2.4544, "lon": -76.6093}, "SKPV": {"nombre": "Providencia", "lat": 13.3575, "lon": -81.358}, "SKAS": {"nombre": "Puerto Asís", "lat": 0.5052, "lon": -76.5008}, "SKPB": {"nombre": "Puerto Bolívar", "lat": 12.2215, "lon": -71.9848}, "SKPC": {"nombre": "Puerto Carreño", "lat": 6.1847, "lon": -67.4932}, "SKPG": {"nombre": "Puerto Gaitán", "lat": 4.3044, "lon": -72.0844}, "SKPD": {"nombre": "Puerto Inírida", "lat": 3.8535, "lon": -67.9062}, "SKLG": {"nombre": "Puerto Leguízamo", "lat": -0.1823, "lon": -74.7708}, "SKUI": {"nombre": "Quibdó", "lat": 5.6908, "lon": -76.6412}, "SKRH": {"nombre": "Riohacha", "lat": 11.5262, "lon": -72.926}, "SKRG": {"nombre": "Rionegro", "lat": 6.1645, "lon": -75.4231}, "SKRU": {"nombre": "Sabana de Torres", "lat": 7.3832, "lon": -73.5054}, "SKSP": {"nombre": "San Andrés", "lat": 12.5836, "lon": -81.7112}, "SKSJ": {"nombre": "San José del Guaviare", "lat": 2.5797, "lon": -72.6394}, "SKSV": {"nombre": "San Vicente del Caguán", "lat": 2.1522, "lon": -74.7663}, "SKSM": {"nombre": "Santa Marta", "lat": 11.1196, "lon": -74.2306}, "SKSA": {"nombre": "Saravena", "lat": 6.9519, "lon": -71.8572}, "SKSO": {"nombre": "Sogamoso", "lat": 5.6773, "lon": -72.9703}, "SKTM": {"nombre": "Tame", "lat": 6.4511, "lon": -71.7603}, "SKTR": {"nombre": "Taraira", "lat": -0.5678, "lon": -69.6388}, "SKTB": {"nombre": "Tibú", "lat": 8.6315, "lon": -72.7304}, "SKTI": {"nombre": "Tolemaida", "lat": 4.2448, "lon": -74.6499}, "SKTL": {"nombre": "Tolú", "lat": 9.5094, "lon": -75.5854}, "SKTQ": {"nombre": "Tres Esquinas", "lat": 0.7459, "lon": -75.234}, "SKTD": {"nombre": "Trinidad", "lat": 5.4328, "lon": -71.6625}, "SKCO": {"nombre": "Tumaco", "lat": 1.8144, "lon": -78.7492}, "SKVP": {"nombre": "Valledupar", "lat": 10.435, "lon": -73.2495}, "SKVG": {"nombre": "Villa Garzón", "lat": 0.9788, "lon": -76.6056}, "SKVN": {"nombre": "Villanueva", "lat": 4.6247, "lon": -72.9469}, "SKVV": {"nombre": "Villavicencio", "lat": 4.1679, "lon": -73.6138}};
   var VELOCIDAD_KT = { "B-350": 240, "B-200": 220, "C-90": 200, "TC-690": 245, "C-208B": 140, "AN-32": 230, "C-212": 160 };
   var MINUTOS_EXTRA_POR_TRAMO = 10;   // rodaje, ascenso y aproximación
@@ -370,12 +375,111 @@
     return { es_operativo: eventos.length > 0, eventos: eventos, ambiguedades: [] };
   }
 
+
+  // ---------------------------------------------------------------
+  // ADS-B: FILTRO ESTRICTO POR ICAO24 + SOBRESCRITURA DE "N/A"
+  // Solo pasan los hex de rastreo/flota-autorizada.json. Cualquier
+  // valor vacío o del tipo "N/A", "No aplica", "BLOCKED"… se reemplaza
+  // con los datos internos (matrícula, serie, unidad, indicativo).
+  // ---------------------------------------------------------------
+  var POR_HEX = {};
+  FLOTA.forEach(function (a) { if (a.hex) POR_HEX[a.hex.toLowerCase()] = a; });
+  var HEX_AUTORIZADOS = Object.keys(POR_HEX);
+  var VALOR_NULO = /^(n\s*\/\s*a|na|no\s+aplica|no\s+disponible|not\s+available|unknown|desconocid[oa]|blocked|bloquead[oa]|restricted|restringid[oa]|private|privad[oa]|none|null|undefined|sin\s+datos|-+|\?+|0{6})$/i;
+
+  function esValorNulo(v) {
+    if (v === null || v === undefined) return true;
+    var s = String(v).trim();
+    return s === "" || VALOR_NULO.test(s);
+  }
+  /** ICAO24 válido de 6 dígitos hex. Las direcciones no ICAO (TIS-B "~xxxxxx") se rechazan. */
+  function hexNormalizado(h) {
+    var s = String(h == null ? "" : h).trim().toLowerCase();
+    if (s.charAt(0) === "~") return null;
+    return /^[0-9a-f]{6}$/.test(s) ? s : null;
+  }
+  function esHexAutorizado(h) { var x = hexNormalizado(h); return !!(x && POR_HEX[x]); }
+  function primero(obj, claves) {
+    for (var i = 0; i < claves.length; i++) if (obj[claves[i]] !== undefined && obj[claves[i]] !== null && obj[claves[i]] !== "") return obj[claves[i]];
+    return null;
+  }
+  function numero(v) { var n = Number(v); return v === null || v === undefined || v === "" || isNaN(n) ? null : n; }
+
+  /**
+   * Convierte un registro de cualquier fuente (ADS-B v2 de adsb.lol / airplanes.live /
+   * adsb.fi / ADS-B Exchange, vector de OpenSky o un objeto con campos tipo reg/type/callsign)
+   * a un formato único, SOLO si su ICAO24 está autorizado. Devuelve null en caso contrario.
+   */
+  function enriquecerADSB(crudo, fuente) {
+    if (!crudo) return null;
+    var r = crudo;
+    if (Array.isArray(crudo)) { // OpenSky state vector
+      r = { hex: crudo[0], flight: crudo[1], lon: crudo[5], lat: crudo[6], alt_baro: crudo[8] ? "ground" : (crudo[7] != null ? crudo[7] * 3.28084 : null),
+            gs: crudo[9] != null ? crudo[9] * 1.94384 : null, track: crudo[10], baro_rate: crudo[11] != null ? crudo[11] * 196.85 : null, squawk: crudo[14], seen: crudo[4] ? Math.max(0, Date.now() / 1000 - crudo[4]) : null };
+    }
+    var hex = hexNormalizado(primero(r, ["hex", "icao24", "icao", "mode_s", "modeS", "hex_ident", "addr"]));
+    if (!hex || !POR_HEX[hex]) return null;            // FILTRO ESTRICTO
+    var a = POR_HEX[hex];
+
+    var regFuente = primero(r, ["r", "reg", "registration", "matricula"]);
+    var tipoFuente = primero(r, ["t", "type", "aircraft_type", "typecode", "ac_type"]);
+    var csFuente = primero(r, ["flight", "callsign", "call_sign", "cs"]);
+    var opFuente = primero(r, ["ownOp", "operator", "airline", "op"]);
+    var altRaw = primero(r, ["alt_baro", "alt", "altitude", "baro_altitude"]);
+    var enTierra = altRaw === "ground" || r.on_ground === true || r.gnd === true || r.ground === true;
+    var reemplazados = [];
+    function interno(campo, valorFuente, valorInterno) {
+      if (esValorNulo(valorFuente)) { if (valorInterno) reemplazados.push({ campo: campo, fuente: valorFuente == null ? "" : String(valorFuente), interno: valorInterno }); return valorInterno; }
+      return String(valorFuente).trim();
+    }
+    if (esValorNulo(regFuente)) reemplazados.push({ campo: "Matrícula", fuente: regFuente == null ? "" : String(regFuente), interno: a.matricula });
+    var lat = numero(primero(r, ["lat", "latitude"])), lon = numero(primero(r, ["lon", "lng", "longitude"]));
+    if ((lat === null || lon === null) && r.lastPosition) { lat = numero(r.lastPosition.lat); lon = numero(r.lastPosition.lon); }
+
+    return {
+      hex: hex.toUpperCase(),
+      matricula: a.matricula,                                       // la base interna manda siempre
+      registroFuente: esValorNulo(regFuente) ? null : String(regFuente).trim(),
+      serie: interno("Tipo", tipoFuente, a.serie || a.modelo),
+      modelo: a.modeloRadar || a.modelo,
+      callsign: interno("Indicativo", csFuente, a.callsign || a.matricula.replace("-", "")),
+      unidad: interno("Operador / unidad", opFuente, a.unidad ? "Ejército Nacional · " + a.unidad : "Ejército Nacional de Colombia"),
+      lat: lat, lon: lon,
+      altitudFt: enTierra ? 0 : (numero(altRaw) !== null ? Math.round(numero(altRaw)) : null),
+      enTierra: !!enTierra,
+      velocidadKt: numero(primero(r, ["gs", "gspeed", "ground_speed", "speed", "velocity"])),
+      rumbo: numero(primero(r, ["track", "true_heading", "heading", "trak"])),
+      vsFpm: numero(primero(r, ["baro_rate", "geom_rate", "vspeed", "vertical_rate"])),
+      squawk: esValorNulo(primero(r, ["squawk", "sqk"])) ? null : String(primero(r, ["squawk", "sqk"])),
+      emergencia: r.emergency && r.emergency !== "none" ? String(r.emergency) : null,
+      segundosDesdeContacto: numero(primero(r, ["seen_pos", "seen", "age"])),
+      mlat: Array.isArray(r.mlat) ? r.mlat.length > 0 : !!r.mlat,
+      fuente: fuente || primero(r, ["fuente", "source", "src"]) || "ADS-B",
+      reemplazados: reemplazados
+    };
+  }
+
+  /** Aplica el filtro estricto a una lista; devuelve aceptadas y cuántas se descartaron. */
+  function filtrarADSB(lista, fuente) {
+    var aceptadas = [], descartadas = 0, vistos = {};
+    (lista || []).forEach(function (x) {
+      var e = enriquecerADSB(x, fuente);
+      if (!e) { descartadas++; return; }
+      if (vistos[e.hex]) return;
+      vistos[e.hex] = 1;
+      aceptadas.push(e);
+    });
+    return { aeronaves: aceptadas, descartadas: descartadas };
+  }
+
   var api = {
     FLOTA: FLOTA, AERODROMOS: AERODROMOS, VELOCIDAD_KT: VELOCIDAD_KT, TIPOS_EVENTO: TIPOS_EVENTO, ESTADOS: ESTADOS,
     normalizarMatricula: normalizarMatricula, aeronave: aeronave, icaoValido: icaoValido,
     isoColombia: isoColombia, horaAMs: horaAMs, distanciaNM: distanciaNM, puntoIntermedio: puntoIntermedio,
     minutosVuelo: minutosVuelo, posicionEstimada: posicionEstimada,
-    estadoVacio: estadoVacio, aplicarEventos: aplicarEventos, interpretarLocal: interpretarLocal
+    estadoVacio: estadoVacio, aplicarEventos: aplicarEventos, interpretarLocal: interpretarLocal,
+    HEX_AUTORIZADOS: HEX_AUTORIZADOS, esValorNulo: esValorNulo, hexNormalizado: hexNormalizado,
+    esHexAutorizado: esHexAutorizado, enriquecerADSB: enriquecerADSB, filtrarADSB: filtrarADSB
   };
   raiz.RastreoNucleo = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
@@ -588,7 +692,7 @@ const HERRAMIENTA = {
 const CLAVE_ESTADO = "estado_v1";
 
 function promptSistema() {
-  const flota = N.FLOTA.map(a => `  - ${a.matricula} (${a.modelo}${a.hex ? ", ADS-B " + a.hex : ""})`).join("\n");
+  const flota = N.FLOTA.map(a => `  - ${a.matricula} (${a.modelo}${a.hex ? ", ADS-B " + a.hex : ""}${a.callsign ? ", indicativo " + a.callsign : ""}${a.unidad ? ", unidad " + a.unidad : ""})`).join("\n");
   const aer = Object.keys(N.AERODROMOS).map(c => `${c}=${N.AERODROMOS[c].nombre}`).join("; ");
   return PROMPT_SISTEMA_PLANTILLA.replace("{{FLOTA}}", flota).replace("{{AERODROMOS}}", "  " + aer);
 }
@@ -650,6 +754,47 @@ async function interpretarConClaude(env, texto, refMs) {
   const uso = (j.content || []).find(b => b.type === "tool_use" && b.name === HERRAMIENTA.name);
   if (!uso) throw new Error("Claude no devolvió la herramienta esperada");
   return uso.input;
+}
+
+// ---------------------------------------------------------------
+// ADS-B HÍBRIDO: varias fuentes en cadena, filtro estricto por ICAO24
+// y sobrescritura de "N/A" con la base interna (nucleo.filtrarADSB)
+// ---------------------------------------------------------------
+const FUENTES_ADSB = {
+  // Receptor propio (tar1090/readsb): la opción más confiable para cobertura militar.
+  receptor: env => env.ADSB_RECEPTOR_URL ? [{ url: env.ADSB_RECEPTOR_URL, headers: {} }] : null,
+  // ADS-B Exchange vía RapidAPI (de pago, sí acepta consultas desde servidores). Una consulta por hex.
+  adsbx: env => env.ADSBX_RAPIDAPI_KEY ? N.HEX_AUTORIZADOS.map(h => ({
+    url: "https://adsbexchange-com1.p.rapidapi.com/v2/hex/" + h + "/",
+    headers: { "X-RapidAPI-Key": env.ADSBX_RAPIDAPI_KEY, "X-RapidAPI-Host": "adsbexchange-com1.p.rapidapi.com" }
+  })) : null,
+  // Redes comunitarias sin filtro militar (suelen bloquear consultas desde la nube).
+  adsblol: () => [{ url: "https://api.adsb.lol/v2/hex/" + N.HEX_AUTORIZADOS.join(","), headers: {} }],
+  airplaneslive: () => [{ url: "https://api.airplanes.live/v2/hex/" + N.HEX_AUTORIZADOS.join(","), headers: {} }],
+  adsbfi: () => [{ url: "https://opendata.adsb.fi/api/v2/hex/" + N.HEX_AUTORIZADOS.join(","), headers: {} }]
+};
+
+async function consultarADSB(env) {
+  const orden = (env.ADSB_FUENTES || "receptor,adsbx,adsblol,airplaneslive,adsbfi").split(",").map(s => s.trim()).filter(Boolean);
+  const fallos = [];
+  for (const nombre of orden) {
+    const peticiones = FUENTES_ADSB[nombre] && FUENTES_ADSB[nombre](env);
+    if (!peticiones) continue;
+    try {
+      const respuestas = await Promise.all(peticiones.map(p => fetch(p.url, { headers: Object.assign({ "Accept": "application/json", "User-Agent": "S3-BAAV1-Radar/2.0" }, p.headers) })));
+      const malas = respuestas.filter(r => !r.ok);
+      if (malas.length === respuestas.length) { fallos.push(nombre + " " + malas[0].status); continue; }
+      let crudos = [];
+      for (const r of respuestas) {
+        if (!r.ok) continue;
+        const j = await r.json();
+        crudos = crudos.concat(j.ac || j.aircraft || j.states || j.data || []);
+      }
+      const { aeronaves, descartadas } = N.filtrarADSB(crudos, nombre);
+      return { fuente: nombre, consultado: new Date().toISOString(), total: aeronaves.length, descartadas, aeronaves, fallos };
+    } catch (e) { fallos.push(nombre + " " + e.message); }
+  }
+  return { fuente: null, consultado: new Date().toISOString(), total: 0, descartadas: 0, aeronaves: [], fallos };
 }
 
 /** Procesa un mensaje: dedup → Claude → reglas de estado → KV */
@@ -714,13 +859,29 @@ export default {
         return json(await leerEstado(env), h);
       }
 
+      // ---- ADS-B híbrido filtrado (con caché corta para no saturar las fuentes) --
+      if (url.pathname === "/api/adsb" && req.method === "GET") {
+        if (env.READ_TOKEN && url.searchParams.get("token") !== env.READ_TOKEN && !tokenValido(req, env.READ_TOKEN)) {
+          return json({ error: "no autorizado" }, h, 401);
+        }
+        const cache = typeof caches !== "undefined" ? caches.default : null;
+        const clave = new Request("https://cache.interno/api/adsb");
+        if (cache) {
+          const guardado = await cache.match(clave);
+          if (guardado) return new Response(guardado.body, { headers: h });
+        }
+        const datos = await consultarADSB(env);
+        if (cache) ctx.waitUntil(cache.put(clave, new Response(JSON.stringify(datos), { headers: { "Cache-Control": "max-age=" + (Number(env.ADSB_CACHE_S) || 15) } })));
+        return json(datos, h);
+      }
+
       if (url.pathname === "/api/reiniciar" && req.method === "POST") {
         if (!tokenValido(req, env.INGEST_TOKEN)) return json({ error: "no autorizado" }, h, 401);
         await guardarEstado(env, N.estadoVacio());
         return json({ ok: true }, h);
       }
 
-      if (url.pathname === "/salud") return json({ ok: true, modelo: env.MODELO || "claude-haiku-5-5", kv: !!env.RASTREO, claude: !!env.ANTHROPIC_API_KEY }, h);
+      if (url.pathname === "/salud") return json({ ok: true, modelo: env.MODELO || "claude-haiku-5-5", kv: !!env.RASTREO, claude: !!env.ANTHROPIC_API_KEY, adsb: { receptor: !!env.ADSB_RECEPTOR_URL, adsbx: !!env.ADSBX_RAPIDAPI_KEY } }, h);
       return json({ error: "ruta no encontrada" }, h, 404);
     } catch (err) {
       return json({ error: err.message }, h, 500);
