@@ -1,0 +1,20 @@
+name: diagnostico-adsb
+on: { push: { branches: [diagnostico-adsb] } }
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    steps:
+      - name: OpenSky zona Yopal/Casanare (todas las aeronaves)
+        run: |
+          curl -s "https://opensky-network.org/api/states/all?lamin=3.5&lomin=-74.5&lamax=6.5&lomax=-71" | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)
+          for s in d.get('states') or []: print(s[0], repr(s[1]), s[2], 'lat',s[6],'lon',s[5],'alt_m',s[7],'tierra',s[8],'kt',round((s[9] or 0)*1.944),'rumbo',s[10],'squawk',s[14])
+          print('total',len(d.get('states') or []))"
+      - name: Firebase radar_adsb
+        run: |
+          curl -s "https://baav1-d1225-default-rtdb.firebaseio.com/radar_adsb.json" | python3 -c "
+          import json,sys,time
+          d=json.load(sys.stdin); print(d.get('actualizado'),'region',d.get('totalRegion'),'creditos',d.get('creditosRestantes'))
+          print('vivas',[(a['matricula'],a['hex'],a.get('callsign')) for a in d.get('aeronaves',[])])
+          print('ultimos',{k:(v['hex'],v.get('callsign'),round((time.time()*1000-v['vistoMs'])/60000)) for k,v in d.get('ultimos',{}).items()})"
