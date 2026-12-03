@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /* =====================================================================
-   OpenSky Network → filtro estricto de la flota → Firebase
+   adsb.fi + OpenSky Network → filtro estricto de la flota → Firebase
    Corre en GitHub Actions (.github/workflows/rastreo-adsb.yml) en un ciclo
    de hasta ~5 h 40 min; el horario lo vuelve a lanzar.
-   - Consulta los estados ADS-B sobre Colombia (incluye aeronaves en tierra).
+   - Consulta adsb.fi por los ICAO24 de la flota (sin censura, todo el país) y los
+     estados ADS-B de OpenSky sobre Colombia (incluye aeronaves en tierra).
    - Deja pasar SOLO la flota autorizada: ICAO24 exacto, o indicativo
      igual a una matrícula de la lista (nucleo.filtrarADSB).
    - Escribe en Firebase /radar_adsb: lo visto ahora + la última posición
@@ -60,7 +61,13 @@ async function leerUltimos() {
   } catch (e) { return {}; }
 }
 
-async function ciclo(ultimos) {
+// adsb.fi: red comunitaria SIN censura (no aplica filtros LADD/militares). Se consulta por
+// los ICAO24 de la flota, así que encuentra cada aeronave en cualquier parte del país
+// (OpenSky casi no tiene receptores en Colombia y la zona central deja fuera el norte).
+// Límite público: 1 consulta/s; aquí se hace 1 por ciclo.
+const URL_ADSBFI = "https://opendata.adsb.fi/api/v2/hex/" + N.HEX_AUTORIZADOS.join(",");
+
+async function consultarOpenSky() {
   const t = await obtenerToken();
   const pais = numCiclo++ % CADA_PAIS === 0;
   const r = await fetch(pais ? URL_PAIS : URL_CENTRAL, { headers: t ? { Authorization: "Bearer " + t } : {} });
@@ -68,31 +75,65 @@ async function ciclo(ultimos) {
   if (r.status === 429) {
     const espera = Number(r.headers.get("x-rate-limit-retry-after-seconds")) || 900;
     log("Límite de OpenSky alcanzado; esperar", espera, "s");
-    return { esperaExtra: Math.min(espera, 3600) * 1000 };
+    return { ok: false, esperaExtra: Math.min(espera, 3600) * 1000 };
   }
-  if (!r.ok) { log("OpenSky respondió", r.status); return { esperaExtra: 60000 }; }
+  if (!r.ok) { log("OpenSky respondió", r.status); return { ok: false, esperaExtra: 60000 }; }
   const j = await r.json();
   const estados = j.states || [];
   const { aeronaves, descartadas } = N.filtrarADSB(estados, "OpenSky Network");
+  return { ok: true, esperaExtra: 0, aeronaves, descartadas, total: estados.length, zona: pais ? "Colombia" : "zona central", restantes: restantes ? Number(restantes) : null };
+}
+
+async function consultarAdsbFi() {
+  const r = await fetch(URL_ADSBFI, { headers: { "User-Agent": "s3-baav1-radar", "Accept": "application/json" } });
+  if (!r.ok) { log("adsb.fi respondió", r.status); return { ok: false }; }
+  const j = await r.json();
+  const lista = j.ac || j.aircraft || [];
+  const { aeronaves, descartadas } = N.filtrarADSB(lista, "adsb.fi");
+  return { ok: true, aeronaves, descartadas, total: lista.length };
+}
+
+async function ciclo(ultimos) {
   const ahora = Date.now();
-  aeronaves.forEach(a => { ultimos[a.matricula.replace(/\W/g, "")] = Object.assign({}, a, { vistoMs: ahora - (a.segundosDesdeContacto || 0) * 1000 }); });
+  // Cada fuente por separado: si una falla o llega a su límite, la otra sigue alimentando el radar
+  const [os, fi] = await Promise.all([
+    consultarOpenSky().catch(e => { log("OpenSky error:", e.message); return { ok: false, esperaExtra: 30000 }; }),
+    consultarAdsbFi().catch(e => { log("adsb.fi error:", e.message); return { ok: false }; })
+  ]);
+  if (!os.ok && !fi.ok) return { esperaExtra: os.esperaExtra || 30000 };
+
+  // Une las dos fuentes: por matrícula gana la posición más reciente
+  const vistas = [].concat(fi.ok ? fi.aeronaves : [], os.ok ? os.aeronaves : []);
+  const recientes = {};
+  vistas.forEach(a => {
+    const k = a.matricula.replace(/\W/g, "");
+    const visto = ahora - (a.segundosDesdeContacto || 0) * 1000;
+    if (!recientes[k] || visto > recientes[k].vistoMs) recientes[k] = Object.assign({}, a, { vistoMs: visto });
+  });
+  Object.keys(recientes).forEach(k => {
+    if (!ultimos[k] || recientes[k].vistoMs >= (ultimos[k].vistoMs || 0)) ultimos[k] = recientes[k];
+  });
   Object.keys(ultimos).forEach(k => { if (!ultimos[k].vistoMs || ahora - ultimos[k].vistoMs > MAX_EDAD_MS) delete ultimos[k]; });
   const vivos = Object.values(ultimos).filter(u => ahora - u.vistoMs <= VIVO_MS);
+  const fuentes = [fi.ok ? "adsb.fi" : null, os.ok ? "OpenSky Network" : null].filter(Boolean);
   const datos = {
-    fuente: "OpenSky Network",
+    fuente: fuentes.join(" + "),
     consultadoMs: ahora,
     actualizado: N.isoColombia(ahora),
-    totalRegion: estados.length,
-    zona: pais ? "Colombia" : "zona central",
-    descartadas,
+    totalRegion: os.ok ? os.total : null,
+    zona: os.ok ? os.zona : null,
+    descartadas: os.ok ? os.descartadas : 0,
     conCuenta: CON_CUENTA,
-    creditosRestantes: restantes ? Number(restantes) : null,
+    creditosRestantes: os.ok ? os.restantes : null,
+    adsbfi: fi.ok ? { flota: fi.aeronaves.length, total: fi.total } : null,
     aeronaves: vivos,
     ultimos
   };
   const w = await fetch(FIREBASE + "/radar_adsb.json", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos) });
-  log(`${pais ? "PAÍS   " : "CENTRAL"} ${estados.length} aeronaves · flota ${aeronaves.length} (${aeronaves.map(a => a.matricula + (a.hexDistinto ? "*" : "")).join(", ") || "ninguna"}) · descartadas ${descartadas} · créditos ${restantes ?? "?"} · Firebase ${w.status}`);
-  return { esperaExtra: 0 };
+  const nombres = l => l.map(a => a.matricula + (a.hexDistinto ? "*" : "")).join(", ") || "ninguna";
+  log(`adsb.fi ${fi.ok ? "flota " + fi.aeronaves.length + " (" + nombres(fi.aeronaves) + ")" : "sin datos"} · ` +
+      `OpenSky ${os.ok ? (os.zona === "Colombia" ? "PAÍS " : "CENTRAL ") + os.total + " aeronaves · flota " + os.aeronaves.length + " (" + nombres(os.aeronaves) + ") · créditos " + (os.restantes ?? "?") : "sin datos"} · Firebase ${w.status}`);
+  return { esperaExtra: os.ok ? 0 : (os.esperaExtra || 0) };
 }
 
 (async () => {
@@ -100,10 +141,10 @@ async function ciclo(ultimos) {
   // Limpia entradas guardadas con una tabla anterior: solo quedan las que hoy siguen autorizadas
   const crudos = await leerUltimos(), ultimos = {};
   Object.values(crudos).forEach(u => {
-    const r = N.filtrarADSB([{ hex: u.hex, flight: u.callsign, lat: u.lat, lon: u.lon, alt_baro: u.enTierra ? "ground" : u.altitudFt, gs: u.velocidadKt, track: u.rumbo }], "OpenSky Network").aeronaves[0];
+    const r = N.filtrarADSB([{ hex: u.hex, flight: u.callsign, lat: u.lat, lon: u.lon, alt_baro: u.enTierra ? "ground" : u.altitudFt, gs: u.velocidadKt, track: u.rumbo }], u.fuente || "ADS-B").aeronaves[0];
     if (r) ultimos[r.matricula.replace(/\W/g, "")] = Object.assign({}, u, r, { vistoMs: u.vistoMs });
   });
-  log(`Inicio · ${CON_CUENTA ? "con cuenta OpenSky" : "sin cuenta (anónimo)"} · cada ${INTERVALO_S} s (país cada ${CADA_PAIS}) · ${N.HEX_AUTORIZADOS.length} ICAO24 autorizados`);
+  log(`Inicio · adsb.fi + ${CON_CUENTA ? "con cuenta OpenSky" : "sin cuenta (anónimo)"} · cada ${INTERVALO_S} s (país cada ${CADA_PAIS}) · ${N.HEX_AUTORIZADOS.length} ICAO24 autorizados`);
   while (Date.now() - inicio < DURACION_MS) {
     let extra = 0;
     try { extra = (await ciclo(ultimos)).esperaExtra; } catch (e) { log("Error:", e.message); extra = 30000; }
