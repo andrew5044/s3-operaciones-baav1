@@ -4,7 +4,7 @@
    - Posición ESTIMADA de cada vuelo: interpolación por tiempo transcurrido
      entre el último punto conocido y el destino (ETA reportada o velocidad
      crucero del tipo de aeronave), con el departamento que sobrevuela
-   - Fuente "Servidor": Worker (Telegram → Claude → KV) · Fuente "Demo": local
+   - Fuente "Servidor": Worker (Telegram → Claude → KV) · Fuente "Este teléfono": mensajes pegados
    - ADS-B EN VIVO híbrido (servidor /api/adsb): FILTRO ESTRICTO por los ICAO24
      de rastreo/flota-autorizada.json y reemplazo de "N/A" / "No aplica" con la
      base interna (matrícula, serie, unidad, indicativo). Si hay señal ADS-B,
@@ -16,7 +16,8 @@
 
   var N = window.RastreoNucleo;
   var LS_CFG = "BAAV1_RASTREO_CFG_V1";
-  var LS_DEMO = "BAAV1_RASTREO_DEMO_V1";
+  var LS_LOCAL = "BAAV1_RASTREO_LOCAL_V2";
+  try { localStorage.removeItem("BAAV1_RASTREO_DEMO_V1"); } catch (e) {}   // datos de la antigua demo: se descartan
   var LS_CACHE = "BAAV1_RASTREO_CACHE_V1";
   var LEAFLET_JS = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
   var LEAFLET_CSS = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
@@ -28,9 +29,9 @@
   // ---------------------------------------------------------------
   // Estado
   // ---------------------------------------------------------------
-  var cfg = leer(LS_CFG, null) || { fuente: "demo", url: "", tokenLectura: "", tokenIngesta: "", intervalo: 20 };
-  var estado = cfg.fuente === "demo" ? (leer(LS_DEMO, null) || N.estadoVacio()) : (leer(LS_CACHE, null) || N.estadoVacio());
-  var reloj = { base: Date.now(), baseSim: Date.now(), vel: 1 };   // reloj de simulación (solo demo)
+  var cfg = leer(LS_CFG, null) || { fuente: "local", url: "", tokenLectura: "", tokenIngesta: "", intervalo: 20 };
+  if (cfg.fuente !== "servidor") cfg.fuente = "local";
+  var estado = cfg.fuente === "local" ? (leer(LS_LOCAL, null) || N.estadoVacio()) : (leer(LS_CACHE, null) || N.estadoVacio());
   var mapa = null, capaDeptos = null, capaAeros = null, capaVuelos = null, deptos = null;
   var iniciado = false, visible = false, timerRender = null, timerSondeo = null;
   var panel = "aeronaves", seleccion = null, ultimoSondeo = 0, errorServidor = "";
@@ -44,7 +45,7 @@
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function aviso(msg, tipo) { if (typeof window.notificar === "function") window.notificar(msg, tipo); }
-  function ahora() { return cfg.fuente === "demo" ? reloj.baseSim + (Date.now() - reloj.base) * reloj.vel : Date.now(); }
+  function ahora() { return Date.now(); }
   function hhmm(ms) { var d = new Date(ms - 5 * 3600000); return ("0" + d.getUTCHours()).slice(-2) + ":" + ("0" + d.getUTCMinutes()).slice(-2); }
   function nombreAero(c) { return c && N.AERODROMOS[c] ? N.AERODROMOS[c].nombre : (c || "—"); }
   function minutosTxt(m) { m = Math.round(m); if (Math.abs(m) < 60) return m + " min"; return Math.floor(m / 60) + " h " + Math.abs(m % 60) + " min"; }
@@ -87,25 +88,98 @@
     var st = document.createElement("style");
     st.id = "rtEstilos";
     st.textContent =
-      ".rt-top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;}" +
-      ".rt-grid{display:grid;grid-template-columns:1fr;gap:12px;}" +
-      ".rt-mapa{position:relative;height:56vh;min-height:320px;border-radius:14px;overflow:hidden;border:1px solid var(--border);box-shadow:var(--shadow);background:#0a1120;}" +
-      ".rt-mapa.full{position:fixed;inset:0;z-index:120;height:auto;border-radius:0;padding-top:env(safe-area-inset-top);}" +
+      /* Pantalla completa tipo rastreador aéreo */
+      "#viewRadar.active{padding:0!important;max-width:none!important;}" +
+      ".rt-app{position:relative;height:calc(100dvh - 58px - 84px - env(safe-area-inset-top) - env(safe-area-inset-bottom));min-height:420px;overflow:hidden;background:#0b0f14;}" +
+      "@media(min-width:900px){.rt-app{height:calc(100vh - 112px);}}" +
+      ".rt-app.full{position:fixed;inset:0;z-index:150;height:auto;}" +
       "#rtMapa{position:absolute;inset:0;}" +
-      ".rt-tools{position:absolute;top:10px;right:10px;z-index:500;display:flex;flex-direction:column;gap:6px;}" +
-      ".rt-tools button{width:40px;height:40px;border-radius:10px;border:1px solid var(--border-strong);background:rgba(10,16,29,.92);color:var(--text);font-size:16px;cursor:pointer;box-shadow:var(--shadow);}" +
-      ".rt-tools button.on{border-color:var(--accent);color:var(--accent);}" +
-      ".rt-leyenda{position:absolute;left:10px;bottom:10px;z-index:500;background:rgba(10,16,29,.9);border:1px solid var(--border);border-radius:10px;padding:6px 9px;font-size:10.5px;color:var(--muted);display:flex;gap:10px;flex-wrap:wrap;max-width:calc(100% - 20px);}" +
-      ".rt-leyenda i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:-1px;}" +
+      "#rtMapa.leaflet-container{background:#0b0f14;font-family:inherit;}" +
+      /* Barra superior: buscador + contadores */
+      ".rt-barra{position:absolute;top:10px;left:10px;right:10px;z-index:700;display:flex;gap:8px;align-items:center;pointer-events:none;}" +
+      ".rt-barra>*{pointer-events:auto;}" +
+      ".rt-buscar{flex:1;max-width:420px;display:flex;align-items:center;gap:8px;background:rgba(32,34,38,.94);border-radius:12px;padding:0 12px;height:44px;box-shadow:0 6px 18px rgba(0,0,0,.45);}" +
+      ".rt-buscar input{flex:1;background:none;border:none;color:#fff;font-size:16px;font-weight:600;outline:none;min-width:0;}" +
+      ".rt-buscar input::placeholder{color:#9aa3ad;font-weight:500;}" +
+      ".rt-chip-top{background:rgba(32,34,38,.94);color:#fff;border-radius:12px;height:44px;padding:0 12px;display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:800;box-shadow:0 6px 18px rgba(0,0,0,.45);white-space:nowrap;}" +
+      ".rt-chip-top i{width:8px;height:8px;border-radius:50%;display:inline-block;}" +
+      ".rt-resultados{position:absolute;top:58px;left:10px;width:min(420px,calc(100% - 20px));z-index:720;background:rgba(32,34,38,.98);border-radius:12px;overflow:hidden;box-shadow:0 12px 28px rgba(0,0,0,.55);display:none;}" +
+      ".rt-resultados.on{display:block;}" +
+      ".rt-resultados button{display:flex;justify-content:space-between;width:100%;background:none;border:none;border-bottom:1px solid #3a3d42;color:#fff;padding:12px 14px;font-size:14px;font-weight:700;text-align:left;cursor:pointer;}" +
+      ".rt-resultados button span{color:#9aa3ad;font-weight:600;font-size:12px;}" +
+      /* Botones flotantes a la derecha */
+      ".rt-flotantes{position:absolute;right:10px;top:64px;z-index:700;display:flex;flex-direction:column;gap:8px;}" +
+      ".rt-flotantes button{width:44px;height:44px;border-radius:12px;border:none;background:rgba(32,34,38,.94);color:#fff;font-size:18px;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.45);}" +
+      ".rt-flotantes button.on{background:#ffd43b;color:#111;}" +
+      ".rt-capas{position:absolute;right:62px;top:64px;z-index:710;background:rgba(32,34,38,.98);border-radius:12px;padding:8px;display:none;flex-direction:column;gap:4px;box-shadow:0 12px 28px rgba(0,0,0,.55);min-width:190px;}" +
+      ".rt-capas.on{display:flex;}" +
+      ".rt-capas button{background:none;border:none;color:#fff;text-align:left;padding:10px;border-radius:8px;font-size:13.5px;font-weight:700;cursor:pointer;}" +
+      ".rt-capas button.on{background:#ffd43b;color:#111;}" +
+      ".rt-capas hr{border:none;border-top:1px solid #3a3d42;margin:4px 0;}" +
+      /* Aviones y etiquetas */
+      ".rt-avion{filter:drop-shadow(0 1px 2px rgba(0,0,0,.9));}" +
+      ".rt-etq{background:rgba(255,212,59,.88)!important;border:none!important;color:#111!important;font-weight:800;font-size:11.5px;padding:1px 6px!important;border-radius:5px!important;box-shadow:0 1px 3px rgba(0,0,0,.5)!important;}" +
+      ".rt-etq.est{background:rgba(255,255,255,.82)!important;color:#333!important;}" +
+      ".rt-etq.sel{background:#ff5a36!important;color:#fff!important;}" +
+      ".rt-etq.aero{background:rgba(20,22,26,.82)!important;color:#fff!important;font-weight:700;font-size:10.5px;}" +
+      ".rt-etq:before{display:none!important;}" +
+      "#rtMapa .leaflet-control-attribution{background:rgba(0,0,0,.55)!important;color:#bbb!important;font-size:9px!important;}#rtMapa .leaflet-control-attribution a{color:#ddd!important;}" +
+      "#rtMapa .leaflet-control-zoom{display:none;}" +
+      /* Barra inferior (sin selección) */
+      ".rt-pie{position:absolute;left:10px;right:10px;bottom:10px;z-index:700;display:flex;gap:8px;}" +
+      ".rt-pie button{flex:1;height:48px;border:none;border-radius:12px;background:rgba(32,34,38,.94);color:#fff;font-size:13px;font-weight:800;box-shadow:0 6px 18px rgba(0,0,0,.45);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;}" +
+      ".rt-pie b{color:#ffd43b;font-size:16px;}" +
+      /* Ficha inferior de la aeronave */
+      ".rt-ficha{position:absolute;left:0;right:0;bottom:0;z-index:750;background:#2a2c30;color:#fff;transform:translateY(105%);transition:transform .25s ease;box-shadow:0 -10px 30px rgba(0,0,0,.5);border-radius:14px 14px 0 0;overflow:hidden;max-height:88%;display:flex;flex-direction:column;}" +
+      ".rt-ficha.on{transform:none;}" +
+      ".rt-f-cab{display:flex;align-items:stretch;background:#2a2c30;min-height:72px;}" +
+      ".rt-f-id{flex:1;padding:12px 14px;display:flex;flex-direction:column;justify-content:center;gap:2px;min-width:0;}" +
+      ".rt-f-cs{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}" +
+      ".rt-f-cs b{color:#ffd43b;font-size:22px;font-weight:900;letter-spacing:.3px;}" +
+      ".rt-f-tipo{background:#1f6fb2;color:#fff;font-size:12.5px;font-weight:900;padding:2px 7px;border-radius:5px;}" +
+      ".rt-f-fuente{font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:5px;}" +
+      ".rt-f-sil{width:38%;max-width:180px;background:linear-gradient(160deg,#5b88b8,#a9c4dd);display:flex;align-items:center;justify-content:center;position:relative;}" +
+      ".rt-f-sil svg{width:86%;height:auto;}" +
+      ".rt-f-cerrar{position:absolute;top:6px;right:6px;width:30px;height:30px;border-radius:50%;border:none;background:rgba(0,0,0,.45);color:#fff;font-size:14px;cursor:pointer;}" +
+      ".rt-f-cuerpo{overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:8px;}" +
+      ".rt-f-fila{display:grid;grid-template-columns:1fr 158px;gap:8px;}" +
+      ".rt-f-caja{background:#eef0f2;color:#1b1d20;border-radius:10px;padding:10px 12px;}" +
+      ".rt-f-ruta{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;text-align:center;}" +
+      ".rt-f-ruta b{display:block;font-size:30px;font-weight:800;letter-spacing:.5px;line-height:1.05;}" +
+      ".rt-f-ruta span{display:block;font-size:12px;font-weight:800;color:#333;text-transform:uppercase;}" +
+      ".rt-f-avion{width:38px;height:38px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,.2);}" +
+      ".rt-f-barra{height:5px;background:#c9ced4;border-radius:5px;margin:10px 0 6px;overflow:hidden;}.rt-f-barra div{height:100%;background:#ffb000;}" +
+      ".rt-f-tiempos{display:flex;justify-content:space-between;font-size:12px;color:#6b7178;font-weight:600;}" +
+      ".rt-f-mini span{display:block;font-size:11px;font-weight:800;color:#6b7178;text-transform:uppercase;}.rt-f-mini b{display:block;font-size:19px;font-weight:700;margin-bottom:6px;}" +
+      ".rt-f-modelo{font-size:16px;font-weight:600;}" +
+      ".rt-f-matr{display:flex;align-items:center;white-space:nowrap;}.rt-f-matr span{font-size:11px;font-weight:800;color:#6b7178;margin-right:6px;}.rt-f-matr b{font-size:16px;white-space:nowrap;}" +
+      ".rt-f-mas{display:none;}.rt-f-mas.on{display:block;}" +
+      ".rt-f-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:6px 14px;font-size:13px;}" +
+      ".rt-f-grid span{color:#6b7178;font-weight:700;font-size:11px;text-transform:uppercase;display:block;}.rt-f-grid b{font-weight:700;}" +
+      ".rt-f-reemp{margin-top:8px;font-size:12.5px;border-top:1px solid #d5d9de;padding-top:8px;}" +
+      ".rt-f-reemp div{display:flex;gap:6px;flex-wrap:wrap;padding:2px 0;}.rt-f-reemp s{color:#c0392b;}.rt-f-reemp em{font-style:normal;color:#6b7178;min-width:120px;}" +
+      ".rt-f-acciones{display:grid;grid-template-columns:repeat(5,1fr);background:#202226;padding:4px 0 calc(4px + env(safe-area-inset-bottom));}" +
+      ".rt-f-acciones button{background:none;border:none;color:#fff;font-size:11.5px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 2px;cursor:pointer;border-radius:8px;}" +
+      ".rt-f-acciones button.on{background:#3a3d42;}" +
+      ".rt-f-acciones svg{width:24px;height:24px;stroke:#fff;fill:none;stroke-width:1.6;}" +
+      /* Cajón con la lista, mensajes, ADS-B y ajustes */
+      ".rt-cajon{position:absolute;left:0;right:0;bottom:0;z-index:760;height:78%;background:#0e1525;border-radius:16px 16px 0 0;box-shadow:0 -12px 30px rgba(0,0,0,.6);transform:translateY(105%);transition:transform .25s ease;display:flex;flex-direction:column;}" +
+      ".rt-cajon.on{transform:none;}" +
+      ".rt-cajon-cab{display:flex;justify-content:space-between;align-items:center;padding:10px 12px 0;}" +
+      ".rt-cajon-cab b{font-size:13px;text-transform:uppercase;color:#7dd3fc;}" +
+      ".rt-cajon .rt-tabs{margin:8px 12px;}" +
+      ".rt-cajon-cuerpo{flex:1;overflow-y:auto;padding:0 12px 16px;}" +
+      "@media(min-width:900px){.rt-cajon{left:auto;top:0;height:auto;width:400px;border-radius:0;transform:translateX(105%);}.rt-cajon.on{transform:none;}" +
+      ".rt-ficha{left:12px;right:auto;bottom:12px;width:430px;border-radius:14px;}.rt-pie{left:auto;width:430px;right:12px;}}" +
+      /* Elementos de los paneles */
       ".rt-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px;}" +
       ".rt-kpi{background:rgba(10,17,32,.7);border:1px solid var(--border);border-radius:12px;padding:8px;text-align:center;}" +
       ".rt-kpi b{display:block;font-size:22px;font-weight:900;line-height:1.1;}" +
       ".rt-kpi span{font-size:9.5px;color:var(--muted);font-weight:800;text-transform:uppercase;}" +
-      ".rt-tabs{display:flex;gap:4px;background:#0a1120;border:1px solid var(--border-strong);border-radius:12px;padding:3px;margin-bottom:10px;}" +
+      ".rt-tabs{display:flex;gap:4px;background:#0a1120;border:1px solid var(--border-strong);border-radius:12px;padding:3px;}" +
       ".rt-tabs button{flex:1;min-height:40px;border:none;background:none;color:var(--muted);font-weight:900;font-size:12px;border-radius:9px;cursor:pointer;}" +
       ".rt-tabs button.on{background:var(--surface-3);color:var(--text);}" +
-      ".rt-card{background:#0b1324;border:1px solid var(--border);border-left:4px solid #475569;border-radius:12px;padding:10px 11px;margin-bottom:8px;cursor:pointer;transition:border-color .15s,transform .15s;}" +
-      ".rt-card:hover{border-color:var(--border-strong);}" +
+      ".rt-card{background:#0b1324;border:1px solid var(--border);border-left:4px solid #475569;border-radius:12px;padding:10px 11px;margin-bottom:8px;cursor:pointer;}" +
       ".rt-card.vuelo{border-left-color:var(--ok);}.rt-card.atraso{border-left-color:var(--warn);}.rt-card.alerta{border-left-color:var(--danger);background:rgba(244,63,94,.06);}.rt-card.tierra{border-left-color:var(--info);}" +
       ".rt-card.sel{outline:2px solid var(--accent);}" +
       ".rt-prog{height:6px;background:#1c2740;border-radius:999px;overflow:hidden;margin:7px 0 5px;}.rt-prog div{height:100%;background:linear-gradient(90deg,#22c55e,#38bdf8);}" +
@@ -115,34 +189,7 @@
       ".rt-chip{font-size:11px;font-weight:800;padding:6px 9px;border-radius:999px;background:#0f1a2e;border:1px solid var(--border-strong);color:#cfe3ff;cursor:pointer;}" +
       ".rt-ev{font-size:11.5px;border-bottom:1px solid var(--border);padding:7px 0;}" +
       ".rt-ev .q{color:var(--faint);font-size:10.5px;}" +
-      ".rt-avion{filter:drop-shadow(0 2px 4px rgba(0,0,0,.8));}" +
-      ".rt-etq{background:rgba(10,16,29,.88)!important;border:1px solid #31415f!important;color:#eef3fb!important;font-weight:800;font-size:10.5px;padding:1px 6px!important;border-radius:6px!important;box-shadow:none!important;}" +
-      ".rt-etq:before{display:none!important;}" +
-      "#rtMapa .leaflet-popup-content-wrapper,#rtMapa .leaflet-popup-tip{background:#0e1525;color:#eef3fb;border:1px solid #31415f;box-shadow:0 12px 30px -10px rgba(0,0,0,.8);}" +
-      "#rtMapa .leaflet-popup-content{margin:10px 12px;font-size:12px;line-height:1.45;}" +
-      "#rtMapa .leaflet-popup-close-button{color:#9aabc6;}" +
-      "#rtMapa.leaflet-container{background:#0a1120;font-family:inherit;}" +
-      "#rtMapa .leaflet-bar a{background:#0e1525;color:#eef3fb;border-color:#31415f;}" +
-      ".leaflet-control-attribution{background:rgba(10,16,29,.75)!important;color:#6b7c99!important;font-size:9px!important;}.leaflet-control-attribution a{color:#9aabc6!important;}" +
-      ".rt-iframe{width:100%;height:56vh;border:0;border-radius:12px;background:#0a1120;}" +
-      ".rt-etq.vivo{border-color:rgba(255,212,59,.6)!important;color:#ffe066!important;}" +
-      ".rt-ficha{display:none;position:absolute;z-index:600;left:10px;right:60px;bottom:10px;max-height:62%;overflow:auto;background:rgba(14,21,37,.97);border:1px solid #31415f;border-top:3px solid #ffd43b;border-radius:14px;padding:12px;box-shadow:0 18px 40px -12px rgba(0,0,0,.85);}" +
-      ".rt-ficha.on{display:block;animation:entrar .2s ease;}" +
-      ".rt-ficha-cab{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;}" +
-      ".rt-cs{font-size:20px;font-weight:900;color:#ffe066;letter-spacing:.5px;font-family:ui-monospace,Menlo,monospace;}" +
-      ".rt-sub{font-size:11.5px;color:var(--muted);}" +
-      ".rt-cerrar{background:#18233b;border:1px solid #31415f;color:var(--text);border-radius:9px;width:34px;height:34px;cursor:pointer;flex-shrink:0;}" +
-      ".rt-ruta{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;margin:6px 0;}" +
-      ".rt-ruta b{display:block;font-size:15px;font-family:ui-monospace,Menlo,monospace;}.rt-ruta span{font-size:10.5px;color:var(--muted);}" +
-      ".rt-ruta-barra{position:relative;height:4px;background:#22304a;border-radius:4px;}.rt-ruta-barra div{height:100%;background:#ffd43b;border-radius:4px;}" +
-      ".rt-ruta-barra i{position:absolute;top:-9px;transform:translateX(-50%) rotate(90deg);font-style:normal;color:#ffd43b;font-size:14px;}" +
-      ".rt-datos{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px;}" +
-      ".rt-dato{background:#0a1120;border:1px solid #22304a;border-radius:9px;padding:6px 7px;}.rt-dato span{display:block;font-size:9.5px;color:var(--faint);text-transform:uppercase;font-weight:800;}.rt-dato b{font-size:12.5px;font-variant-numeric:tabular-nums;}" +
-      ".rt-reemplazos{margin-top:9px;background:rgba(255,212,59,.06);border:1px dashed rgba(255,212,59,.35);border-radius:10px;padding:8px;font-size:11.5px;}" +
-      ".rt-reemplazos>div:not(.lbl){display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;padding:2px 0;}.rt-reemplazos>div>span{color:var(--muted);min-width:118px;}.rt-reemplazos s{color:#fb7185;}.rt-reemplazos b{color:#ffe066;}" +
-      "@media(max-width:600px){#rtMapa .leaflet-control-zoom{display:none;}.rt-ficha{right:10px;left:10px;bottom:8px;max-height:52%;padding:10px;}.rt-cs{font-size:17px;}.rt-datos{grid-template-columns:repeat(4,1fr);gap:4px;}.rt-dato{padding:5px;}.rt-dato span{font-size:8.5px;}.rt-dato b{font-size:11.5px;}}" +
-      "@media(min-width:900px){.rt-ficha{right:auto;bottom:auto;top:10px;width:360px;max-height:calc(100% - 20px);}}" +
-      "@media(min-width:900px){.rt-grid{grid-template-columns:minmax(0,1.7fr) minmax(360px,1fr);align-items:start;}.rt-mapa{height:calc(100vh - 170px);position:sticky;top:124px;}.rt-scroll{max-height:calc(100vh - 330px);overflow-y:auto;padding-right:4px;}}";
+      ".rt-iframe{width:100%;height:50vh;border:0;border-radius:12px;background:#0a1120;}";
     document.head.appendChild(st);
   }
 
@@ -161,31 +208,56 @@
     });
   }
 
-  function crearMapa() {
-    mapa = L.map("rtMapa", { zoomControl: false, attributionControl: true, maxBounds: [[-8, -88], [17, -60]], minZoom: 5, worldCopyJump: false }).setView([4.3, -73.8], 6);
-    L.control.zoom({ position: "bottomright" }).addTo(mapa);
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-      subdomains: "abcd", maxZoom: 13, attribution: "© OpenStreetMap · © CARTO · Límites: DANE"
-    }).addTo(mapa);
+  // Capas base: satélite (por defecto, como los rastreadores aéreos), oscuro y claro
+  var BASES_MAPA = {
+    satelite: { n: "🛰️ Satélite", url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", attr: "Imágenes © Esri, Maxar, Earthstar Geographics", etiquetas: true, max: 19 },
+    oscuro: { n: "🌑 Oscuro", url: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", attr: "© OpenStreetMap · © CARTO", sub: "abcd", max: 18 },
+    claro: { n: "🗺️ Claro", url: "https://{s}.basemaps.cartocdn.com/voyager/{z}/{x}/{y}{r}.png", attr: "© OpenStreetMap · © CARTO", sub: "abcd", max: 18 }
+  };
+  var capaBase = null, capaEtiquetasBase = null, seguir = false, verRuta = true, verMas = false;
 
-    capaDeptos = L.layerGroup().addTo(mapa);
+  function ponerBase(clave) {
+    var b = BASES_MAPA[clave] || BASES_MAPA.satelite;
+    if (capaBase) mapa.removeLayer(capaBase);
+    if (capaEtiquetasBase) { mapa.removeLayer(capaEtiquetasBase); capaEtiquetasBase = null; }
+    capaBase = L.tileLayer(b.url, { subdomains: b.sub || "abc", maxZoom: b.max, maxNativeZoom: b.max, attribution: b.attr + " · Límites: DANE" }).addTo(mapa);
+    capaBase.bringToBack();
+    if (b.etiquetas) {
+      capaEtiquetasBase = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, opacity: .9 }).addTo(mapa);
+    }
+    cfg.mapaBase = clave; guardar(LS_CFG, cfg);
+  }
+
+  function crearMapa() {
+    mapa = L.map("rtMapa", { zoomControl: true, attributionControl: true, maxBounds: [[-8, -88], [17, -60]], minZoom: 5, maxZoom: 18 }).setView([4.6, -74.1], 6);
+    ponerBase(cfg.mapaBase || "satelite");
+
+    capaDeptos = L.layerGroup();
     fetch("data/departamentos.geojson").then(function (r) { return r.json(); }).then(function (g) {
       deptos = g;
-      L.geoJSON(g, {
-        style: { color: "#5b7bb0", weight: 1, opacity: .55, fillColor: "#38bdf8", fillOpacity: .03 },
-        onEachFeature: function (f, capa) { capa.bindTooltip(titulo(f.properties.nombre), { sticky: true, className: "rt-etq" }); }
-      }).addTo(capaDeptos);
+      L.geoJSON(g, { interactive: false, style: { color: "#ffffff", weight: 1, opacity: .35, fill: false } }).addTo(capaDeptos);
       render();
-    }).catch(function () { aviso("No se pudo cargar el mapa de departamentos", "warn"); });
+    }).catch(function () {});
+    if (cfg.verDeptos) capaDeptos.addTo(mapa);
 
+    // Aeródromos: punto pequeño; el código ICAO aparece al acercarse
     capaAeros = L.layerGroup().addTo(mapa);
     Object.keys(N.AERODROMOS).forEach(function (c) {
       var a = N.AERODROMOS[c], base = BASES.indexOf(c) !== -1;
-      L.circleMarker([a.lat, a.lon], { radius: base ? 4.5 : 3, color: base ? "#f5a524" : "#7d8fb0", weight: 1, fillColor: base ? "#f5a524" : "#9aabc6", fillOpacity: base ? .9 : .6 })
-        .bindTooltip(c + " · " + a.nombre, { className: "rt-etq", direction: "top" })
+      L.circleMarker([a.lat, a.lon], { radius: base ? 4 : 3, color: "#111", weight: 1, fillColor: base ? "#ffd43b" : "#e8edf2", fillOpacity: .9, interactive: false })
+        .bindTooltip(c, { permanent: true, direction: "bottom", offset: [0, 4], className: "rt-etq aero" })
         .addTo(capaAeros);
     });
+    function etiquetasAeros() {
+      var z = mapa.getZoom();
+      capaAeros.eachLayer(function (l) { var t = l.getTooltip(); if (t && t.getElement()) t.getElement().style.display = z >= 8 ? "" : "none"; });
+    }
+    mapa.on("zoomend", etiquetasAeros);
+    setTimeout(etiquetasAeros, 50);
+
     capaVuelos = L.layerGroup().addTo(mapa);
+    mapa.on("click", function () { if (seleccion) { seleccion = null; pintarFicha(); render(); } $("rtResultados").className = "rt-resultados"; });
+    mapa.on("dragstart", function () { if (seguir) { seguir = false; pintarFicha(); } });
   }
 
   // ---------------------------------------------------------------
@@ -234,17 +306,32 @@
     return lista;
   }
 
-  function iconoAvion(color, rumbo, estimada, seleccionado) {
-    var tam = seleccionado ? 36 : 30;
+  function iconoAvion(rumbo, estimada, seleccionado) {
+    var tam = seleccionado ? 38 : 30;
+    var relleno = seleccionado ? "#ff5a36" : "#ffd43b";
     var svg = '<svg class="rt-avion" width="' + tam + '" height="' + tam + '" viewBox="0 0 24 24" style="transform:rotate(' + Math.round(rumbo || 0) + 'deg)">' +
-      '<path fill="' + (seleccionado ? NARANJA : color) + '" fill-opacity="' + (estimada ? .55 : 1) + '" stroke="' + (estimada ? "#ffffff" : "#0a1120") + '" stroke-width="' + (estimada ? 1 : .8) + '"' + (estimada ? ' stroke-dasharray="1.6 1.2"' : '') +
+      '<path fill="' + relleno + '" fill-opacity="' + (estimada && !seleccionado ? .6 : 1) + '" stroke="' + (estimada ? "#ffffff" : "#1a1a1a") + '" stroke-width="' + (estimada ? 1.1 : .7) + '"' + (estimada ? ' stroke-dasharray="1.6 1.2"' : '') +
       ' d="M12 1.5c.8 0 1.4 1 1.4 2.4v5.3l7.6 4.4v2.1l-7.6-2.3v4.9l2.3 1.7v1.6L12 20.6l-3.7 1v-1.6l2.3-1.7v-4.9l-7.6 2.3v-2.1l7.6-4.4V3.9c0-1.4.6-2.4 1.4-2.4z"/></svg>';
     return L.divIcon({ html: svg, className: "", iconSize: [tam, tam], iconAnchor: [tam / 2, tam / 2] });
   }
-  // ADS-B en vivo = amarillo sólido · estimada por mensajes = color de estado, translúcida y punteada
-  var COLORES = { adsb: AMARILLO, adsbTierra: AMARILLO, vuelo: "#22c55e", atraso: "#f59e0b", alerta: "#f43f5e", tierra: "#38bdf8", sinpos: "#a855f7" };
 
-  function seleccionar(mat) { seleccion = mat; render(); pintarFicha(); if (panel === "aeronaves") pintarPanel(); }
+  function seleccionar(mat) {
+    seleccion = mat; verMas = false;
+    var cj = $("rtCajon"); if (cj) cj.className = "rt-cajon";
+    render(); pintarFicha();
+    if (panel === "aeronaves") pintarPanel();
+  }
+
+  /** Posición a dibujar: ADS-B vigente > estimada por mensajes > aeródromo en tierra */
+  function posicionDe(s) {
+    if (s.vivo) return { lat: s.vivo.lat, lon: s.vivo.lon, rumbo: s.vivo.dato.rumbo, estimada: false, tierra: s.vivo.dato.enTierra };
+    if (s.v && s.v.estado === "EN_VUELO" && s.p) return { lat: s.p.lat, lon: s.p.lon, rumbo: s.p.rumbo, estimada: true, tierra: false };
+    if (s.v && s.v.estado === "EN_TIERRA" && s.v.ubicacion && N.AERODROMOS[s.v.ubicacion]) {
+      var ap = N.AERODROMOS[s.v.ubicacion];
+      return { lat: ap.lat, lon: ap.lon, rumbo: 0, estimada: true, tierra: true, aero: s.v.ubicacion };
+    }
+    return null;
+  }
 
   function dibujarMapa(lista) {
     if (!mapa) return;
@@ -252,172 +339,269 @@
     var enTierraPorAero = {};
     lista.forEach(function (s) {
       if (s.clase === "sin") return;
+      var pos = posicionDe(s);
+      if (!pos) return;
       var sel = seleccion === s.a.matricula;
-      var color = COLORES[s.clase] || "#94a3b8";
-      var etiqueta = (s.vivo && s.vivo.dato.callsign) ? s.vivo.dato.callsign : s.a.matricula.replace("EJC-", "");
-      var mk = null;
-      if (s.vivo) {
-        var x = s.vivo;
-        if (s.v && s.v.destino && N.AERODROMOS[s.v.destino] && !x.dato.enTierra) {
-          var d = N.AERODROMOS[s.v.destino];
-          L.polyline([[x.lat, x.lon], [d.lat, d.lon]], { color: AMARILLO, weight: 2, opacity: .45, dashArray: "6 6" }).addTo(capaVuelos);
-        }
-        mk = L.marker([x.lat, x.lon], { icon: iconoAvion(color, x.dato.rumbo, false, sel), zIndexOffset: sel ? 3000 : 2000 });
-      } else if (s.v.estado === "EN_VUELO" && s.p) {
-        var v = s.v, p = s.p;
-        var dest = v.destino && N.AERODROMOS[v.destino];
-        if (dest && v.ancla) {
-          L.polyline([[v.ancla.lat, v.ancla.lon], [dest.lat, dest.lon]], { color: color, weight: 2, opacity: .45, dashArray: "6 6" }).addTo(capaVuelos);
-          L.polyline([[v.ancla.lat, v.ancla.lon], [p.lat, p.lon]], { color: color, weight: 3, opacity: .9 }).addTo(capaVuelos);
-        }
-        mk = L.marker([p.lat, p.lon], { icon: iconoAvion(color, p.rumbo, true, sel), zIndexOffset: sel ? 3000 : 1000 });
-      } else if (s.v.estado === "EN_TIERRA" && s.v.ubicacion && N.AERODROMOS[s.v.ubicacion]) {
-        var ap = N.AERODROMOS[s.v.ubicacion];
-        var n = enTierraPorAero[s.v.ubicacion] = (enTierraPorAero[s.v.ubicacion] || 0) + 1;
-        var ang = (n - 1) * 1.2, r = n > 1 ? 0.06 * Math.sqrt(n) : 0;
-        mk = L.circleMarker([ap.lat + r * Math.sin(ang), ap.lon + r * Math.cos(ang)], { radius: sel ? 9 : 7, color: "#0a1120", weight: 2, fillColor: sel ? NARANJA : color, fillOpacity: 1 });
+      var lat = pos.lat, lon = pos.lon;
+      if (pos.aero) {   // varias en el mismo aeródromo: se separan un poco
+        var n = enTierraPorAero[pos.aero] = (enTierraPorAero[pos.aero] || 0) + 1;
+        var ang = (n - 1) * 1.2, r = n > 1 ? 0.004 * Math.sqrt(n) : 0;
+        lat += r * Math.sin(ang); lon += r * Math.cos(ang);
       }
-      if (!mk) return;
-      mk.bindTooltip(etiqueta, { permanent: true, interactive: true, direction: "right", offset: [12, 0], className: "rt-etq" + (s.vivo ? " vivo" : "") })
-        .on("click", function () { seleccionar(s.a.matricula); })
+      // Ruta: solo para la aeronave seleccionada (como en los rastreadores) o si no hay selección
+      var v = s.v;
+      if (verRuta && v && v.estado === "EN_VUELO" && v.destino && N.AERODROMOS[v.destino] && (sel || !seleccion)) {
+        var d = N.AERODROMOS[v.destino];
+        var desde = v.ancla ? [v.ancla.lat, v.ancla.lon] : null;
+        if (desde) L.polyline([desde, [lat, lon]], { color: sel ? "#ff5a36" : "#ffd43b", weight: sel ? 3 : 2, opacity: sel ? .95 : .55, interactive: false }).addTo(capaVuelos);
+        L.polyline([[lat, lon], [d.lat, d.lon]], { color: sel ? "#ff5a36" : "#ffd43b", weight: 2, opacity: sel ? .8 : .35, dashArray: "6 7", interactive: false }).addTo(capaVuelos);
+      }
+      var etiqueta = s.a.matricula + (pos.estimada ? " ≈" : "");
+      var mk = L.marker([lat, lon], { icon: iconoAvion(pos.tierra ? (s.vivo ? pos.rumbo : 0) : pos.rumbo, pos.estimada, sel), zIndexOffset: sel ? 3000 : (s.vivo ? 2000 : 1000) });
+      mk.bindTooltip(etiqueta, { permanent: true, interactive: true, direction: "right", offset: [12, 0], className: "rt-etq" + (sel ? " sel" : (pos.estimada ? " est" : "")) })
+        .on("click", function (e) { L.DomEvent.stopPropagation(e); seleccionar(s.a.matricula); })
         .addTo(capaVuelos);
-      // Tocar la etiqueta (matrícula / indicativo) también abre la ficha
-      var tt = mk.getTooltip && mk.getTooltip();
-      if (tt && tt.getElement && tt.getElement()) {
+      var tt = mk.getTooltip();
+      if (tt && tt.getElement()) {
         tt.getElement().style.cursor = "pointer";
         L.DomEvent.on(tt.getElement(), "click", function (ev) { L.DomEvent.stop(ev); seleccionar(s.a.matricula); });
       }
+      if (sel && seguir) mapa.panTo([lat, lon], { animate: true });
     });
   }
 
   // ---------------------------------------------------------------
-  // Ficha de la aeronave seleccionada (estilo rastreador aéreo)
+  // Ficha inferior de la aeronave (estilo rastreador aéreo)
   // ---------------------------------------------------------------
-  function dato(etq, val) { return '<div class="rt-dato"><span>' + etq + '</span><b>' + (val === null || val === undefined || val === "" ? "—" : val) + '</b></div>'; }
+  var NOMBRE_TIPO = {
+    "B-350": "Beechcraft King Air 350", "B-200": "Beechcraft King Air 200", "C-90": "Beechcraft King Air C90",
+    "TC-690": "Rockwell Turbo Commander 690", "C-208B": "Cessna 208B Grand Caravan", "AN-32": "Antonov An-32", "C-212": "CASA C-212 Aviocar"
+  };
+  function nombreCompleto(a) {
+    var n = NOMBRE_TIPO[a.tipo] || a.modelo;
+    if (/EX/.test(a.modeloRadar || "")) n += " EX";
+    if (a.tipo === "TC-690" && a.modeloRadar) n = "Rockwell Turbo Commander " + a.modeloRadar.replace("TC-", "");
+    if (a.tipo === "AN-32" && a.modeloRadar) n = "Antonov " + a.modeloRadar.replace("AN-", "An-");
+    return n;
+  }
+  var SILUETA = '<svg viewBox="0 0 200 70"><path fill="#f4f6f8" stroke="#2b3a4d" stroke-width="1.4" d="M12 40c10-4 40-7 70-8l46-1c18 0 34 2 44 5l10 4c4 2 2 4-2 5l-20 3H40c-12 0-22-2-28-4-4-1-4-3 0-4z"/><path fill="#1f3b63" d="M150 31l18-22h10l-6 26zM70 41l30 18h12l-14-18zM70 33l28-14h12l-14 14z"/><path fill="#2b3a4d" d="M120 35h44v2h-44zM46 35h6v3h-6zM58 35h6v3h-6zM70 35h6v3h-6zM82 35h6v3h-6zM94 35h6v3h-6z"/><circle cx="84" cy="49" r="3" fill="#2b3a4d"/><circle cx="148" cy="49" r="3" fill="#2b3a4d"/></svg>';
+  var ICONOS = {
+    centrar: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>',
+    ruta: '<svg viewBox="0 0 24 24"><circle cx="5" cy="6" r="2.2"/><circle cx="19" cy="18" r="2.2"/><path d="M7 7c6 2 2 8 10 10"/></svg>',
+    mas: '<svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg>',
+    menos: '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>',
+    seguir: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5M9 9l6 6M15 9l-6 6"/></svg>',
+    compartir: '<svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M5 12v8h14v-8"/></svg>'
+  };
 
   function pintarFicha() {
     var f = $("rtFicha");
     if (!f) return;
     var s = seleccion ? situacion().filter(function (x) { return x.a.matricula === seleccion; })[0] : null;
-    if (!s || s.clase === "sin") { f.className = "rt-ficha"; f.innerHTML = ""; return; }
+    var pie = $("rtPie");
+    if (!s || s.clase === "sin") { f.className = "rt-ficha"; if (pie) pie.style.display = ""; return; }
+    if (pie) pie.style.display = "none";
     var a = s.a, v = s.v, x = s.vivo ? s.vivo.dato : null, p = s.p;
     var cs = x ? x.callsign : (a.callsign || a.matricula.replace("-", ""));
-    var fuente = x
-      ? '<span class="pill" style="background:rgba(255,212,59,.15);color:#ffe066;border:1px solid rgba(255,212,59,.45);">● ADS-B EN VIVO · ' + esc(x.fuente) + (x.mlat ? " · MLAT" : "") + '</span>'
-      : '<span class="pill pill-purple">◌ POSICIÓN ESTIMADA · mensajes</span>';
-    var origen = v && v.origen, destino = v && v.destino;
-    var frac = p && p.fraccion !== null ? p.fraccion : null;
-    var alt = x ? (x.enTierra ? "En tierra" : (x.altitudFt !== null ? x.altitudFt.toLocaleString("es-CO") + " ft" : null)) : (v && v.estado === "EN_TIERRA" ? "En tierra" : null);
-    var html =
-      '<div class="rt-ficha-cab">' +
-        '<div><div class="rt-cs">' + esc(cs) + '</div><div class="rt-sub">' + esc(a.matricula) + ' · ' + esc(x ? x.serie : (a.serie || a.modelo)) + ' · ' + esc(a.modeloRadar || a.modelo) + '</div>' +
-        '<div class="rt-sub">' + esc(x ? x.unidad : (a.unidad ? "Ejército Nacional · " + a.unidad : "Ejército Nacional de Colombia")) + '</div></div>' +
-        '<button class="rt-cerrar" aria-label="Cerrar">✕</button>' +
+    var origen = v && v.estado === "EN_VUELO" ? v.origen : null;
+    var destino = v && v.estado === "EN_VUELO" ? v.destino : (v && v.estado === "EN_TIERRA" ? v.ubicacion : null);
+    var frac = p && p.fraccion !== null && p.fraccion !== undefined ? p.fraccion : (v && v.estado === "EN_TIERRA" ? 1 : 0);
+    var tDesde = v && v.salida && v.estado === "EN_VUELO" ? "Despegó hace " + minutosTxt((ahora() - Date.parse(v.salida)) / 60000) : (v && v.llegada ? "Aterrizó " + v.llegada.slice(11, 16) : "Despegue sin reporte");
+    var tHasta = p && p.etaMs ? (p.atrasadoMin > 0 ? "ETA vencida +" + minutosTxt(p.atrasadoMin) : "Llega en " + minutosTxt((p.etaMs - ahora()) / 60000)) : (v && v.estado === "EN_TIERRA" ? "En tierra" : "Llegada sin reporte");
+    var alt = x ? (x.enTierra ? "0 ft" : (x.altitudFt !== null ? x.altitudFt.toLocaleString("es-CO") + " ft" : "—")) : (v && v.estado === "EN_TIERRA" ? "0 ft" : "—");
+    var vel = x && x.velocidadKt !== null ? Math.round(x.velocidadKt) + " kts" : (v && v.estado === "EN_TIERRA" ? "0 kts" : (a && N.VELOCIDAD_KT[a.tipo] ? "≈ " + N.VELOCIDAD_KT[a.tipo] + " kts" : "—"));
+    var fuente = x ? '<span class="rt-f-fuente" style="background:#ffd43b;color:#111;">ADS-B EN VIVO</span>' : '<span class="rt-f-fuente" style="background:#5b5f66;color:#fff;">ESTIMADA · MENSAJES</span>';
+
+    f.innerHTML =
+      '<div class="rt-f-cab">' +
+        '<div class="rt-f-id">' +
+          '<div class="rt-f-cs"><b>' + esc(cs) + '</b><span class="rt-f-tipo">' + esc(x ? x.serie : (a.serie || a.modelo)) + '</span></div>' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' + fuente +
+            (x && /^(7500|7600|7700)$/.test(x.squawk || "") ? '<span class="rt-f-fuente" style="background:#e53935;color:#fff;">SQUAWK ' + esc(x.squawk) + '</span>' : '') +
+            '<span style="font-size:11.5px;color:#c9ced4;">Ejército Nacional' + (a.unidad ? " · " + esc(a.unidad) : "") + '</span></div>' +
+        '</div>' +
+        '<div class="rt-f-sil">' + SILUETA + '<button class="rt-f-cerrar" id="rtFCerrar" aria-label="Cerrar">✕</button></div>' +
       '</div>' +
-      '<div style="display:flex;gap:5px;flex-wrap:wrap;margin:8px 0;">' + fuente + (x && x.emergencia ? '<span class="pill pill-red">🚨 ' + esc(x.emergencia) + '</span>' : '') +
-        (x && /^(7500|7600|7700)$/.test(x.squawk || "") ? '<span class="pill pill-red">🚨 SQUAWK ' + esc(x.squawk) + '</span>' : '') + '</div>' +
-      (origen || destino ? '<div class="rt-ruta"><div><b>' + esc(origen || "—") + '</b><span>' + esc(nombreAero(origen)) + '</span></div>' +
-        '<div class="rt-ruta-barra"><div style="width:' + Math.round((frac || 0) * 100) + '%"></div><i style="left:' + Math.round((frac || 0) * 100) + '%">✈</i></div>' +
-        '<div style="text-align:right;"><b>' + esc(destino || "—") + '</b><span>' + esc(nombreAero(destino)) + '</span></div></div>' +
-        (p && p.etaMs ? '<div class="rt-sub" style="text-align:center;margin-top:2px;">ETA ' + hhmm(p.etaMs) + (p.etaFuente === "estimada" ? " (estimada)" : "") + (p.atrasadoMin > 0 ? ' · <b style="color:#fbbf24;">+' + minutosTxt(p.atrasadoMin) + '</b>' : '') + '</div>' : '') : '') +
-      '<div class="rt-datos">' +
-        dato("Altitud", alt) +
-        dato("Vel. suelo", x && x.velocidadKt !== null ? Math.round(x.velocidadKt) + " kt" : null) +
-        dato("Rumbo", x && x.rumbo !== null ? ("00" + Math.round(x.rumbo)).slice(-3) + "°" : (p && p.rumbo !== null && p.rumbo !== undefined ? ("00" + Math.round(p.rumbo)).slice(-3) + "° est." : null)) +
-        dato("Vel. vertical", x && x.vsFpm !== null ? (x.vsFpm > 0 ? "+" : "") + Math.round(x.vsFpm) + " fpm" : null) +
-        dato("Squawk", x ? x.squawk : null) +
-        dato("ICAO24", a.hex || "Sin ADS-B") +
-        dato("Sobrevuela", s.depto ? esc(s.depto) : null) +
-        dato("Último dato", x ? "hace " + s.vivo.edad + " s" : (v && v.actualizado ? esc(v.actualizado.slice(11, 16)) : null)) +
+      '<div class="rt-f-cuerpo">' +
+        '<div class="rt-f-fila">' +
+          '<div class="rt-f-caja">' +
+            '<div class="rt-f-ruta">' +
+              '<div><b>' + esc(origen || "—") + '</b><span>' + esc(origen ? nombreAero(origen) : "Sin reporte") + '</span></div>' +
+              '<div class="rt-f-avion"><svg viewBox="0 0 24 24" width="22" height="22" style="transform:rotate(90deg)"><path fill="#ffb000" d="M12 1.5c.8 0 1.4 1 1.4 2.4v5.3l7.6 4.4v2.1l-7.6-2.3v4.9l2.3 1.7v1.6L12 20.6l-3.7 1v-1.6l2.3-1.7v-4.9l-7.6 2.3v-2.1l7.6-4.4V3.9c0-1.4.6-2.4 1.4-2.4z"/></svg></div>' +
+              '<div><b>' + esc(destino || "—") + '</b><span>' + esc(destino ? nombreAero(destino) : "Sin reporte") + '</span></div>' +
+            '</div>' +
+            '<div class="rt-f-barra"><div style="width:' + Math.round(frac * 100) + '%"></div></div>' +
+            '<div class="rt-f-tiempos"><span>' + esc(tDesde) + '</span><span>' + esc(tHasta) + '</span></div>' +
+          '</div>' +
+          '<div class="rt-f-caja rt-f-mini"><span>Alt. barométrica</span><b>' + alt + '</b><span>Vel.-tierra</span><b style="margin-bottom:0;">' + vel + '</b></div>' +
+        '</div>' +
+        '<div class="rt-f-fila">' +
+          '<div class="rt-f-caja rt-f-modelo">' + esc(nombreCompleto(a)) + '</div>' +
+          '<div class="rt-f-caja rt-f-matr"><span>MATR.</span><b>' + esc(a.matricula) + '</b></div>' +
+        '</div>' +
+        '<div class="rt-f-caja rt-f-mas' + (verMas ? " on" : "") + '">' +
+          '<div class="rt-f-grid">' +
+            '<div><span>ICAO24 (Mode-S)</span><b>' + esc(a.hex || "Sin ADS-B") + '</b></div>' +
+            '<div><span>Indicativo</span><b>' + esc(cs) + '</b></div>' +
+            '<div><span>Squawk</span><b>' + esc(x && x.squawk ? x.squawk : "—") + '</b></div>' +
+            '<div><span>Rumbo</span><b>' + (x && x.rumbo !== null ? ("00" + Math.round(x.rumbo)).slice(-3) + "°" : (p && p.rumbo !== undefined && p.rumbo !== null ? ("00" + Math.round(p.rumbo)).slice(-3) + "° est." : "—")) + '</b></div>' +
+            '<div><span>Vel. vertical</span><b>' + (x && x.vsFpm !== null ? (x.vsFpm > 0 ? "+" : "") + Math.round(x.vsFpm) + " fpm" : "—") + '</b></div>' +
+            '<div><span>Sobrevuela</span><b>' + esc(s.depto || "—") + '</b></div>' +
+            '<div><span>Fuente</span><b>' + esc(x ? x.fuente + (x.mlat ? " · MLAT" : "") : "Mensajes del grupo") + '</b></div>' +
+            '<div><span>Último dato</span><b>' + (x ? "hace " + s.vivo.edad + " s" : (v && v.actualizado ? esc(v.actualizado.slice(11, 16)) : "—")) + '</b></div>' +
+          '</div>' +
+          (x && x.reemplazados.length ? '<div class="rt-f-reemp"><b>🔐 Datos internos aplicados</b>' +
+            x.reemplazados.map(function (r) { return '<div><em>' + esc(r.campo) + '</em><s>' + esc(r.fuente || "vacío") + '</s> → <b>' + esc(r.interno) + '</b></div>'; }).join("") + '</div>' : '') +
+          (v && v.novedad ? '<div class="rt-f-reemp">⚠️ ' + esc(v.novedad) + '</div>' : '') +
+          (!x ? '<div class="rt-f-reemp" style="color:#6b7178;">≈ Sin señal ADS-B: posición calculada con el último mensaje del grupo.</div>' : '') +
+        '</div>' +
       '</div>' +
-      (x && x.reemplazados.length ? '<div class="rt-reemplazos"><div class="lbl" style="margin-bottom:4px;"><span>🔐 Datos internos aplicados</span></div>' +
-        x.reemplazados.map(function (r) { return '<div><span>' + esc(r.campo) + '</span><s>' + esc(r.fuente || "vacío") + '</s> → <b>' + esc(r.interno) + '</b></div>'; }).join("") + '</div>' : '') +
-      (v && v.novedad ? '<div style="font-size:11.5px;color:#fde68a;margin-top:8px;">⚠️ ' + esc(v.novedad) + '</div>' : '') +
-      (!x ? '<div class="rt-sub" style="margin-top:8px;">📍 Sin señal ADS-B: posición calculada con el último mensaje del grupo.</div>' : '');
-    f.innerHTML = html;
+      '<div class="rt-f-acciones">' +
+        '<button id="rtFCentrar">' + ICONOS.centrar + 'Centrar</button>' +
+        '<button id="rtFRuta" class="' + (verRuta ? "on" : "") + '">' + ICONOS.ruta + 'Ruta</button>' +
+        '<button id="rtFMas" class="' + (verMas ? "on" : "") + '">' + (verMas ? ICONOS.menos : ICONOS.mas) + (verMas ? "Menos info." : "Más info.") + '</button>' +
+        '<button id="rtFSeguir" class="' + (seguir ? "on" : "") + '">' + ICONOS.seguir + 'Seguir</button>' +
+        '<button id="rtFCompartir">' + ICONOS.compartir + 'Compartir</button>' +
+      '</div>';
     f.className = "rt-ficha on";
-    f.querySelector(".rt-cerrar").onclick = function () { seleccion = null; f.className = "rt-ficha"; render(); if (panel === "aeronaves") pintarPanel(); };
+
+    var pos = posicionDe(s);
+    $("rtFCerrar").onclick = function () { seleccion = null; seguir = false; pintarFicha(); render(); };
+    $("rtFCentrar").onclick = function () { if (pos && mapa) mapa.setView([pos.lat, pos.lon], Math.max(mapa.getZoom(), 9)); };
+    $("rtFRuta").onclick = function () { verRuta = !verRuta; render(); pintarFicha(); };
+    $("rtFMas").onclick = function () { verMas = !verMas; pintarFicha(); };
+    $("rtFSeguir").onclick = function () { seguir = !seguir; if (seguir && pos && mapa) mapa.setView([pos.lat, pos.lon], Math.max(mapa.getZoom(), 9)); pintarFicha(); };
+    $("rtFCompartir").onclick = function () {
+      var t = a.matricula + " (" + nombreCompleto(a) + ")" + (origen || destino ? " · " + (origen || "—") + " → " + (destino || "—") : "") +
+        " · " + alt + " · " + vel + (pos ? " · " + pos.lat.toFixed(4) + ", " + pos.lon.toFixed(4) : "") + " · " + (x ? "ADS-B en vivo" : "posición estimada por mensajes") + " · " + hhmm(Date.now());
+      if (navigator.share) navigator.share({ title: a.matricula, text: t }).catch(function () {});
+      else if (navigator.clipboard) navigator.clipboard.writeText(t).then(function () { aviso("Datos de " + a.matricula + " copiados", "ok"); });
+    };
   }
 
   // ---------------------------------------------------------------
-  // Interfaz
+  // Interfaz: mapa a pantalla completa + cajón con los paneles
   // ---------------------------------------------------------------
   function construir() {
     var cont = $("viewRadar");
     cont.innerHTML =
-      '<div class="rt-top">' +
-        '<div><div style="font-size:13px;font-weight:900;color:#7dd3fc;text-transform:uppercase;">📡 Radar Flota EJC</div>' +
-        '<div style="font-size:10.5px;color:var(--muted);">ADS-B en vivo (solo ' + N.HEX_AUTORIZADOS.length + ' ICAO24 autorizados) + posición estimada por mensajes · ' + N.FLOTA.length + ' aeronaves</div></div>' +
-        '<div style="display:flex;gap:6px;align-items:center;"><span class="pill pill-gray" id="rtFuente">—</span><span class="pill pill-gray" id="rtReloj">—</span></div>' +
-      '</div>' +
-      '<div class="rt-grid">' +
-        '<div class="rt-mapa" id="rtMapaWrap"><div id="rtMapa" aria-label="Mapa de Colombia con la flota"></div>' +
-          '<div class="rt-tools">' +
-            '<button id="rtBtnCentrar" title="Ver todo Colombia">🇨🇴</button>' +
-            '<button id="rtBtnDeptos" class="on" title="Departamentos">🗺️</button>' +
-            '<button id="rtBtnAeros" class="on" title="Aeródromos">🛬</button>' +
-            '<button id="rtBtnFull" title="Pantalla completa">⛶</button>' +
-          '</div>' +
-          '<div class="rt-leyenda"><span><i style="background:' + AMARILLO + '"></i>ADS-B en vivo</span><span><i style="background:#22c55e;opacity:.6;outline:1px dashed #fff"></i>Estimada</span><span><i style="background:#f59e0b"></i>ETA vencida</span><span><i style="background:#f43f5e"></i>+30 min</span><span><i style="background:#38bdf8"></i>En tierra</span></div>' +
-          '<div class="rt-ficha" id="rtFicha" aria-live="polite"></div>' +
+      '<div class="rt-app" id="rtApp">' +
+        '<div id="rtMapa" aria-label="Mapa de la flota del Ejército"></div>' +
+        '<div class="rt-barra">' +
+          '<label class="rt-buscar"><span style="font-size:16px;">🔍</span><input id="rtBuscar" type="search" placeholder="Matrícula, ICAO24 o indicativo" autocomplete="off" enterkeyhint="search"></label>' +
+          '<div class="rt-chip-top" id="rtChipVivo">—</div>' +
         '</div>' +
-        '<div>' +
-          '<div class="rt-kpis" id="rtKpis"></div>' +
+        '<div class="rt-resultados" id="rtResultados"></div>' +
+        '<div class="rt-flotantes">' +
+          '<button id="rtBtnCapas" title="Capas del mapa" aria-label="Capas">🗂️</button>' +
+          '<button id="rtBtnCentrar" title="Ver toda Colombia" aria-label="Ver Colombia">🇨🇴</button>' +
+          '<button id="rtBtnLista" title="Lista, mensajes y ajustes" aria-label="Abrir panel">☰</button>' +
+          '<button id="rtBtnFull" title="Pantalla completa" aria-label="Pantalla completa">⛶</button>' +
+        '</div>' +
+        '<div class="rt-capas" id="rtCapas"></div>' +
+        '<div class="rt-pie" id="rtPie">' +
+          '<button id="rtPieLista">✈️ <b id="rtPieVuelo">0</b> en vuelo · <b id="rtPieTierra">0</b> en tierra</button>' +
+          '<button id="rtPieMsg" style="flex:0 0 auto;padding:0 16px;">💬</button>' +
+        '</div>' +
+        '<div class="rt-ficha" id="rtFicha" aria-live="polite"></div>' +
+        '<div class="rt-cajon" id="rtCajon">' +
+          '<div class="rt-cajon-cab"><b>📡 Radar Flota EJC</b><div style="display:flex;gap:6px;align-items:center;"><span class="pill pill-gray" id="rtFuente">—</span><span class="pill pill-gray" id="rtReloj">—</span>' +
+            '<button class="btn-outline" id="rtCajonCerrar" style="min-height:34px;padding:4px 10px;">✕</button></div></div>' +
           '<div class="rt-tabs" role="tablist">' +
-            '<button data-p="aeronaves" class="on">✈️ Flota</button>' +
-            '<button data-p="mensajes">💬 Mensajes</button>' +
-            '<button data-p="adsb">📡 ADS-B</button>' +
-            '<button data-p="ajustes">⚙️</button>' +
+            '<button data-p="aeronaves" class="on">✈️ Flota</button><button data-p="mensajes">💬 Mensajes</button><button data-p="adsb">📡 ADS-B</button><button data-p="ajustes">⚙️</button>' +
           '</div>' +
-          '<div class="rt-scroll" id="rtPanel"></div>' +
+          '<div class="rt-cajon-cuerpo"><div class="rt-kpis" id="rtKpis"></div><div id="rtPanel"></div></div>' +
         '</div>' +
       '</div>';
 
+    function abrirCajon(p) {
+      if (p) { panel = p; marcarTab(); }
+      seleccion = null; pintarFicha();
+      $("rtCajon").className = "rt-cajon on"; pintarPanel();
+    }
     cont.querySelector(".rt-tabs").onclick = function (e) {
-      var b = e.target.closest("button[data-p]");
-      if (!b) return;
-      panel = b.getAttribute("data-p");
-      var bs = this.querySelectorAll("button");
-      for (var i = 0; i < bs.length; i++) bs[i].className = bs[i] === b ? "on" : "";
-      pintarPanel();
+      var b = e.target.closest("button[data-p]"); if (!b) return;
+      panel = b.getAttribute("data-p"); marcarTab(); pintarPanel();
     };
+    $("rtBtnLista").onclick = function () { var c = $("rtCajon"); if (c.className.indexOf(" on") !== -1) c.className = "rt-cajon"; else abrirCajon(); };
+    $("rtPieLista").onclick = function () { abrirCajon("aeronaves"); };
+    $("rtPieMsg").onclick = function () { abrirCajon("mensajes"); };
+    $("rtCajonCerrar").onclick = function () { $("rtCajon").className = "rt-cajon"; };
     $("rtBtnCentrar").onclick = function () { if (mapa) mapa.setView([4.3, -73.8], 6); };
-    $("rtBtnDeptos").onclick = function () { alternarCapa(capaDeptos, this); };
-    $("rtBtnAeros").onclick = function () { alternarCapa(capaAeros, this); };
     $("rtBtnFull").onclick = function () {
-      var w = $("rtMapaWrap"); var f = w.classList.toggle("full");
+      var w = $("rtApp"); var f = w.classList.toggle("full");
       this.textContent = f ? "✕" : "⛶";
-      setTimeout(function () { if (mapa) mapa.invalidateSize(); }, 50);
+      setTimeout(function () { if (mapa) mapa.invalidateSize(); }, 60);
+    };
+    $("rtBtnCapas").onclick = function () { var c = $("rtCapas"); c.className = c.className.indexOf(" on") !== -1 ? "rt-capas" : "rt-capas on"; pintarCapas(); };
+
+    // Buscador
+    var inp = $("rtBuscar"), res = $("rtResultados");
+    inp.oninput = function () {
+      var q = this.value.trim().toUpperCase().replace(/[\s-]/g, "");
+      if (!q) { res.className = "rt-resultados"; return; }
+      var lista = situacion().filter(function (s) {
+        var cs = s.vivo ? s.vivo.dato.callsign : (s.a.callsign || "");
+        return (s.a.matricula.replace(/[\s-]/g, "") + " " + (s.a.hex || "") + " " + String(cs).toUpperCase() + " " + s.a.modelo.toUpperCase()).indexOf(q) !== -1;
+      }).slice(0, 8);
+      res.innerHTML = lista.length ? lista.map(function (s) {
+        var est = s.vivo ? "● ADS-B" : (s.clase === "sin" ? "sin reporte" : (s.v && s.v.estado === "EN_TIERRA" ? "en tierra ≈" : "en vuelo ≈"));
+        return '<button data-mat="' + esc(s.a.matricula) + '">' + esc(s.a.matricula) + ' · ' + esc(s.a.serie || s.a.modelo) + '<span>' + est + '</span></button>';
+      }).join("") : '<button disabled>Sin coincidencias en la flota</button>';
+      res.className = "rt-resultados on";
+    };
+    res.onclick = function (e) {
+      var b = e.target.closest("button[data-mat]"); if (!b) return;
+      var mat = b.getAttribute("data-mat");
+      res.className = "rt-resultados"; inp.value = ""; inp.blur();
+      var s = situacion().filter(function (x) { return x.a.matricula === mat; })[0];
+      var pos = s && posicionDe(s);
+      if (!pos) { aviso(mat + " no tiene posición: sin ADS-B ni mensajes recientes", "warn"); return; }
+      if (mapa) mapa.setView([pos.lat, pos.lon], Math.max(mapa.getZoom(), 9));
+      seleccionar(mat);
     };
   }
 
-  function alternarCapa(capa, btn) {
-    if (!mapa || !capa) return;
-    if (mapa.hasLayer(capa)) { mapa.removeLayer(capa); btn.className = ""; } else { mapa.addLayer(capa); btn.className = "on"; }
+  function pintarCapas() {
+    var c = $("rtCapas"); if (!c) return;
+    var actual = cfg.mapaBase || "satelite";
+    c.innerHTML = Object.keys(BASES_MAPA).map(function (k) { return '<button data-b="' + k + '" class="' + (k === actual ? "on" : "") + '">' + BASES_MAPA[k].n + '</button>'; }).join("") +
+      '<hr><button data-t="deptos" class="' + (mapa && mapa.hasLayer(capaDeptos) ? "on" : "") + '">Límites de departamentos</button>' +
+      '<button data-t="aeros" class="' + (mapa && mapa.hasLayer(capaAeros) ? "on" : "") + '">Aeródromos</button>';
+    c.onclick = function (e) {
+      var b = e.target.closest("button"); if (!b || !mapa) return;
+      if (b.getAttribute("data-b")) ponerBase(b.getAttribute("data-b"));
+      if (b.getAttribute("data-t") === "deptos") { if (mapa.hasLayer(capaDeptos)) mapa.removeLayer(capaDeptos); else capaDeptos.addTo(mapa); cfg.verDeptos = mapa.hasLayer(capaDeptos); guardar(LS_CFG, cfg); }
+      if (b.getAttribute("data-t") === "aeros") { if (mapa.hasLayer(capaAeros)) mapa.removeLayer(capaAeros); else capaAeros.addTo(mapa); }
+      pintarCapas();
+    };
   }
 
   function pintarCabecera(lista) {
     var f = $("rtFuente"), r = $("rtReloj");
     if (f) {
-      if (cfg.fuente === "demo") { f.className = "pill pill-purple"; f.textContent = "DEMO LOCAL"; }
+      if (cfg.fuente === "local") { f.className = "pill pill-blue"; f.textContent = "ESTE TELÉFONO"; }
       else if (errorServidor) { f.className = "pill pill-red"; f.textContent = "SIN CONEXIÓN"; }
       else { f.className = "pill pill-green"; f.textContent = ultimoSondeo ? "EN VIVO " + hhmm(ultimoSondeo) : "CONECTANDO"; }
     }
-    if (r) { r.className = "pill " + (reloj.vel > 1 && cfg.fuente === "demo" ? "pill-amber" : "pill-gray"); r.textContent = "🕒 " + hhmm(ahora()) + (reloj.vel > 1 && cfg.fuente === "demo" ? " ×" + reloj.vel : ""); }
-    var c = { vuelo: 0, tierra: 0, atraso: 0, sin: 0, vivo: 0 };
+    if (r) { r.className = "pill pill-gray"; r.textContent = "🕒 " + hhmm(ahora()); }
+    var c = { vuelo: 0, tierra: 0, atraso: 0, vivo: 0, est: 0 };
     lista.forEach(function (s) {
       if (s.vivo) { c.vivo++; if (s.clase === "adsb") c.vuelo++; else c.tierra++; return; }
-      if (s.clase === "vuelo" || s.clase === "sinpos") c.vuelo++;
-      else if (s.clase === "atraso" || s.clase === "alerta") { c.vuelo++; c.atraso++; }
-      else if (s.clase === "tierra") c.tierra++;
-      else c.sin++;
+      if (s.clase === "vuelo" || s.clase === "sinpos") { c.vuelo++; c.est++; }
+      else if (s.clase === "atraso" || s.clase === "alerta") { c.vuelo++; c.atraso++; c.est++; }
+      else if (s.clase === "tierra") { c.tierra++; c.est++; }
     });
     var k = $("rtKpis");
     if (k) k.innerHTML =
       '<div class="rt-kpi"><b style="color:#4ade80;">' + c.vuelo + '</b><span>En vuelo</span></div>' +
       '<div class="rt-kpi"><b style="color:#7dd3fc;">' + c.tierra + '</b><span>En tierra</span></div>' +
       '<div class="rt-kpi"><b style="color:' + (c.atraso ? "#fbbf24" : "#9aabc6") + ';">' + c.atraso + '</b><span>ETA vencida</span></div>' +
-      '<div class="rt-kpi"><b style="color:' + (c.vivo ? AMARILLO : "#9aabc6") + ';">' + c.vivo + '</b><span>ADS-B en vivo</span></div>';
+      '<div class="rt-kpi"><b style="color:' + (c.vivo ? "#ffd43b" : "#9aabc6") + ';">' + c.vivo + '</b><span>ADS-B en vivo</span></div>';
+    var chip = $("rtChipVivo");
+    if (chip) chip.innerHTML = '<i style="background:' + (c.vivo ? "#ffd43b" : "#5b5f66") + '"></i>' + c.vivo + ' ADS-B' + (c.est ? ' · ' + c.est + ' ≈' : '');
+    if ($("rtPieVuelo")) $("rtPieVuelo").textContent = c.vuelo;
+    if ($("rtPieTierra")) $("rtPieTierra").textContent = c.tierra;
   }
 
   function tarjeta(s) {
@@ -465,20 +649,17 @@
       var conDatos = lista.filter(function (s) { return s.clase !== "sin"; }).sort(function (x, y) { return orden[x.clase] - orden[y.clase]; });
       var sinDatos = lista.filter(function (s) { return s.clase === "sin"; });
       cont.innerHTML = (conDatos.length ? conDatos.map(tarjeta).join("") :
-          '<div class="vacio">Aún no hay reportes. ' + (cfg.fuente === "demo" ? 'Ve a <b>💬 Mensajes</b> y carga el escenario de ejemplo.' : 'Esperando mensajes del grupo…') + '</div>') +
+          '<div class="vacio">Aún no hay reportes de vuelo. ' + (cfg.fuente === "local" ? 'Pega en <b>💬 Mensajes</b> los reportes del grupo (despegues, posiciones, aterrizajes).' : 'Esperando mensajes del grupo…') + '</div>') +
         (sinDatos.length ? '<details style="margin-top:6px;"><summary style="cursor:pointer;font-size:11px;font-weight:800;color:var(--muted);">Sin reportes hoy (' + sinDatos.length + ')</summary><div style="font-size:11.5px;color:var(--faint);margin-top:6px;line-height:1.7;">' +
           sinDatos.map(function (s) { return esc(s.a.matricula) + " · " + esc(s.a.modelo); }).join("<br>") + '</div></details>' : "");
       cont.onclick = function (e) {
         var c = e.target.closest(".rt-card");
         if (!c) return;
-        seleccion = c.getAttribute("data-mat");
-        var s = situacion().filter(function (x) { return x.a.matricula === seleccion; })[0];
-        if (mapa && s) {
-          var ll = s.vivo ? [s.vivo.lat, s.vivo.lon] : s.p ? [s.p.lat, s.p.lon] : (s.v && s.v.ubicacion && N.AERODROMOS[s.v.ubicacion] ? [N.AERODROMOS[s.v.ubicacion].lat, N.AERODROMOS[s.v.ubicacion].lon] : null);
-          if (ll) mapa.setView(ll, Math.max(mapa.getZoom(), 7));
-          if (window.innerWidth < 900) $("rtMapaWrap").scrollIntoView({ behavior: "smooth", block: "start" });
-        }
-        render(); pintarFicha();
+        var mat = c.getAttribute("data-mat");
+        var s = situacion().filter(function (x) { return x.a.matricula === mat; })[0];
+        var pos = s && posicionDe(s);
+        if (mapa && pos) mapa.setView([pos.lat, pos.lon], Math.max(mapa.getZoom(), 8));
+        seleccionar(mat);   // cierra el cajón y abre la ficha
       };
     } else if (panel === "mensajes") {
       pintarMensajes(cont);
@@ -489,72 +670,34 @@
     }
   }
 
-  // ----- Mensajes: pegar texto del grupo (WhatsApp) o simular -----
-  function ejemplos() {
-    var t = ahora();
-    function h(min) { return hhmm(t + min * 60000).replace(":", ""); }
-    return [
-      { n: "Despegue con ETA", txt: "EJC 1120 despegó de Bogotá " + h(-25) + " con destino Tres Esquinas, ETA " + h(50) + ", 6 pax" },
-      { n: "Despegue sin ETA", txt: "La 1146 decoló de Apiay " + h(-12) + " hacia Larandia con 30 pax" },
-      { n: "Reporte de posición", txt: "1138 sobre Florencia estimando Tres Esquinas " + h(15) },
-      { n: "ETA vencida", txt: "EJC 1125 despegó SKBO " + h(-75) + " destino SKCL ETA " + h(-20) },
-      { n: "Aterrizaje", txt: "La 1133 en tierra Larandia " + h(-5) + " sin novedad" },
-      { n: "Mensaje doble", txt: "Buenos días. La 1147 despegó CATAM " + h(-15) + " con destino Tolemaida.\nLa 1116 aterrizó en Neiva " + h(-3) + "." }
-    ];
-  }
-
+  // ----- Mensajes: pegar los reportes reales del grupo -----
   function pintarMensajes(cont) {
-    var demo = cfg.fuente === "demo";
-    var ej = ejemplos();
+    var local = cfg.fuente === "local";
     cont.innerHTML =
-      '<div class="aviso' + (demo ? " warn" : "") + '">' + (demo
-        ? '🧪 <b>Modo demo:</b> los mensajes se interpretan en este teléfono con reglas simples. Con el servidor activo los interpreta <b>Claude</b>, que entiende redacción libre.'
+      '<div class="aviso">' + (local
+        ? '📱 Los mensajes que pegues se interpretan <b>en este teléfono</b> y ubican la aeronave en el mapa. Con el servidor activo los interpreta <b>Claude</b> y llegan solos desde Telegram.'
         : '💬 Los mensajes de <b>Telegram</b> llegan solos. Aquí puedes pegar mensajes de <b>WhatsApp</b> para que Claude los interprete.') + '</div>' +
       '<div class="field" style="margin-bottom:8px;"><label class="lbl" for="rtTexto"><span>Mensaje del grupo</span></label>' +
         '<textarea id="rtTexto" class="textarea-msg" rows="4" placeholder="Ej: EJC 1120 despegó de Bogotá 0812 destino Tres Esquinas ETA 0935"></textarea></div>' +
       '<button class="btn btn-info" id="rtProcesar">⚙️ Interpretar y ubicar en el mapa</button>' +
-      '<div class="lbl" style="margin:12px 0 4px;"><span>Mensajes de ejemplo (horas relativas a ahora)</span></div>' +
-      '<div class="rt-chips">' + ej.map(function (e, i) { return '<button class="rt-chip" data-i="' + i + '">' + esc(e.n) + '</button>'; }).join("") + '</div>' +
-      (demo ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">' +
-        '<button class="btn-outline btn-ghost-ok" id="rtEscenario">▶️ Cargar escenario completo</button>' +
-        '<button class="btn-outline" id="rtVel">⏩ Velocidad ×' + reloj.vel + '</button>' +
-        '<button class="btn-outline btn-ghost-danger" id="rtReiniciar">↺ Reiniciar demo</button></div>' : "") +
-      '<div class="lbl" style="margin:12px 0 4px;"><span>Últimos eventos interpretados</span></div>' +
+      '<div class="lbl" style="margin:14px 0 4px;"><span>Últimos eventos interpretados</span>' +
+        (local && estado.eventos.length ? '<button class="btn-outline btn-ghost-danger" id="rtBorrarTodo" style="min-height:30px;padding:3px 9px;font-size:10.5px;">Borrar todo</button>' : '') + '</div>' +
       '<div id="rtEventos">' + (estado.eventos.length ? estado.eventos.slice(0, 25).map(function (e) {
         return '<div class="rt-ev"><b>' + esc(e.matricula || "¿?") + '</b> · ' + esc(e.tipo) + (e.origen || e.destino ? ' · ' + esc(e.origen || "") + (e.destino ? " ➔ " + esc(e.destino) : "") : "") +
           (e.aplicado ? '' : ' <span class="pill pill-amber">' + esc(e.motivo || "no aplicado") + '</span>') +
-          '<div class="q">' + esc(e.t.slice(11, 16)) + ' · ' + esc(e.fuente) + (e.confianza !== null && e.confianza !== undefined ? ' · confianza ' + Math.round(e.confianza * 100) + '%' : '') + ' · “' + esc(e.texto) + '”</div></div>';
+          '<div class="q">' + esc(e.t.slice(11, 16)) + ' · ' + esc(e.fuente === "demo" ? "este teléfono" : e.fuente) + (e.confianza !== null && e.confianza !== undefined ? ' · confianza ' + Math.round(e.confianza * 100) + '%' : '') + ' · “' + esc(e.texto) + '”</div></div>';
       }).join("") : '<div class="vacio">Sin eventos todavía.</div>') + '</div>';
 
     $("rtProcesar").onclick = function () {
       var txt = $("rtTexto").value.trim();
       if (!txt) { aviso("Escribe o pega un mensaje del grupo", "warn"); return; }
-      procesarTexto(txt).then(function () { $("rtTexto").value = ""; });
+      procesarTexto(txt).then(function () { $("rtTexto").value = ""; pintarPanel(); });
     };
-    cont.querySelector(".rt-chips").onclick = function (e) {
-      var b = e.target.closest(".rt-chip");
-      if (b) $("rtTexto").value = ej[parseInt(b.getAttribute("data-i"), 10)].txt;
+    if ($("rtBorrarTodo")) $("rtBorrarTodo").onclick = function () {
+      if (!confirm("¿Borrar todos los vuelos y eventos guardados en este teléfono? No se puede deshacer.")) return;
+      estado = N.estadoVacio(); guardar(LS_LOCAL, estado); seleccion = null; render(); pintarFicha(); pintarPanel();
+      aviso("Vuelos borrados de este teléfono", "warn");
     };
-    if (demo) {
-      $("rtEscenario").onclick = function () {
-        var cadena = Promise.resolve();
-        ejemplos().forEach(function (e) { cadena = cadena.then(function () { return procesarTexto(e.txt, true); }); });
-        cadena.then(function () { aviso("Escenario de ejemplo cargado: revisa el mapa", "ok"); panel = "aeronaves"; marcarTab(); pintarPanel(); });
-      };
-      $("rtVel").onclick = function () {
-        var t = ahora();
-        reloj.vel = reloj.vel === 1 ? 10 : (reloj.vel === 10 ? 60 : 1);
-        reloj.base = Date.now(); reloj.baseSim = t;
-        this.textContent = "⏩ Velocidad ×" + reloj.vel;
-        aviso(reloj.vel === 1 ? "Tiempo real" : "Simulación acelerada ×" + reloj.vel, "info");
-        render();
-      };
-      $("rtReiniciar").onclick = function () {
-        if (!confirm("¿Borrar todos los vuelos de la demo?")) return;
-        estado = N.estadoVacio(); reloj = { base: Date.now(), baseSim: Date.now(), vel: 1 };
-        guardar(LS_DEMO, estado); render(); pintarPanel();
-      };
-    }
   }
 
   function marcarTab() {
@@ -563,10 +706,10 @@
   }
 
   function procesarTexto(txt, silencioso) {
-    if (cfg.fuente === "demo") {
+    if (cfg.fuente === "local") {
       var salida = N.interpretarLocal(txt);
-      var r = N.aplicarEventos(estado, salida, { refMs: ahora(), texto: txt, fuente: "demo" });
-      estado = r.estado; guardar(LS_DEMO, estado);
+      var r = N.aplicarEventos(estado, salida, { refMs: ahora(), texto: txt, fuente: "este teléfono" });
+      estado = r.estado; guardar(LS_LOCAL, estado);
       if (!silencioso) resumen(r.aplicados, salida);
       render(); pintarPanel();
       return Promise.resolve();
@@ -591,39 +734,13 @@
     if (salida.ambiguedades && salida.ambiguedades.length) aviso("Dudas: " + salida.ambiguedades.join(" · "), "warn");
   }
 
-  // ----- ADS-B en vivo: estado del filtro, simulador y visor comunitario -----
-  function trafico(n, lat, lon) {   // tráfico ajeno aleatorio para la simulación
-    var out = [], pref = ["AVA", "LAN", "ARE", "CMP", "SKU", "RPB", "AAL", "N"], tipos = ["A320", "B738", "A319", "AT76", "C172", "B788"];
-    for (var i = 0; i < n; i++) {
-      var h = (Math.floor(Math.random() * 0xffffff)).toString(16);
-      while (h.length < 6) h = "0" + h;
-      if (N.esHexAutorizado(h)) continue;
-      out.push({ hex: h, flight: pref[i % pref.length] + (100 + Math.floor(Math.random() * 8900)), r: "HK-" + (4000 + i), t: tipos[i % tipos.length],
-        lat: lat + (Math.random() - .5) * 6, lon: lon + (Math.random() - .5) * 6, alt_baro: 3000 + Math.floor(Math.random() * 35000), gs: 120 + Math.random() * 350, track: Math.random() * 360, seen: Math.random() * 5 });
-    }
-    return out;
-  }
-  function simularTraficoMixto() {
-    // 30 aeronaves ajenas + 3 de la flota con metadatos censurados ("N/A", "No aplica", "BLOCKED", vacíos)
-    var crudos = trafico(30, 4.6, -74.1).concat([
-      { hex: "0aca4e", flight: "N/A", r: "N/A", t: "No aplica", ownOp: "BLOCKED", lat: 3.95, lon: -74.25, alt_baro: 17500, gs: 238, track: 192, baro_rate: -64, squawk: "4521", seen: 1 },
-      { hex: "0ac74a", flight: "", r: "", t: "", lat: 1.62, lon: -75.55, alt_baro: 9800, gs: 205, track: 145, squawk: "2000", seen: 2, mlat: ["lat", "lon"] },
-      { hex: "0ac9fc", flight: "N/A", r: "n/a", t: "N/A", lat: 4.70, lon: -74.15, alt_baro: "ground", gs: 0, track: 130, seen: 3 },
-      { hex: "~0aca53", flight: "TISB", lat: 4.6, lon: -74.2, alt_baro: 9000 },        // dirección no ICAO: se rechaza
-      { hex: "0aca54", flight: "N/A", r: "N/A", lat: 4.4, lon: -74.0, alt_baro: 9000 }   // un dígito distinto: se rechaza
-    ]);
-    var r = N.filtrarADSB(crudos, "simulación");
-    adsb = { aeronaves: r.aeronaves, descartadas: r.descartadas, fuente: "simulación (" + crudos.length + " detecciones)", consultado: Date.now(), error: "", fallos: [] };
-    aviso("Simulación: " + crudos.length + " detecciones → " + r.aeronaves.length + " de la flota, " + r.descartadas + " ajenas descartadas", "ok");
-    render(); pintarPanel();
-  }
-
+  // ----- ADS-B en vivo: estado del filtro y visor comunitario -----
   function pintarADSB(cont) {
     var hex = N.HEX_AUTORIZADOS.map(function (h) { return h.toUpperCase(); });
     var edad = adsb.consultado ? Math.round((Date.now() - adsb.consultado) / 1000) : null;
     var estadoFuente = cfg.fuente === "servidor"
       ? (adsb.error ? '<span class="pill pill-red">Sin datos: ' + esc(adsb.error) + '</span>' : adsb.fuente ? '<span class="pill pill-green">Fuente: ' + esc(adsb.fuente) + ' · hace ' + edad + ' s</span>' : '<span class="pill pill-amber">Consultando…</span>')
-      : (adsb.fuente ? '<span class="pill pill-amber">' + esc(adsb.fuente) + '</span>' : '<span class="pill pill-gray">Modo demo: usa la simulación</span>');
+      : '<span class="pill pill-gray">ADS-B en vivo requiere el servidor (⚙️)</span>';
     cont.innerHTML =
       '<div class="aviso">🔒 <b>Filtro estricto:</b> solo se dibujan detecciones cuyo ICAO24 coincide <b>exactamente</b> con uno de los ' + hex.length + ' códigos autorizados. ' +
         'Si la fuente trae <b>"N/A"</b>, <b>"No aplica"</b>, <b>"BLOCKED"</b> o vacío, se reemplaza con la base interna (matrícula, serie, unidad e indicativo).</div>' +
@@ -635,15 +752,13 @@
           '<div class="q">ICAO24 ' + esc(x.hex) + (x.reemplazados.length ? ' · reemplazados: ' + esc(x.reemplazados.map(function (r) { return r.campo; }).join(", ")) : ' · sin campos censurados') + '</div></div>';
       }).join("") : '<div class="vacio">Ninguna aeronave de la flota con señal ADS-B en este momento.</div>') +
       '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;">' +
-        '<button class="btn-outline btn-ghost-warn" id="rtSimADSB">🧪 Simular tráfico mixto</button>' +
-        (adsb.consultado && cfg.fuente === "demo" ? '<button class="btn-outline btn-ghost-danger" id="rtLimpiarADSB">✕ Quitar simulación</button>' : '') +
+
         '<button class="btn-outline" id="rtVisor">🌐 Visor comunitario</button>' +
       '</div>' +
       '<div id="rtVisorCont"></div>' +
       '<details style="margin-top:10px;"><summary class="hint" style="cursor:pointer;">Códigos autorizados (' + hex.length + ')</summary><div class="hint" style="margin-top:6px;line-height:1.7;">' +
         N.FLOTA.filter(function (a) { return a.hex; }).map(function (a) { return esc(a.hex) + " → " + esc(a.matricula) + " · " + esc(a.serie) + (a.unidad ? " · " + esc(a.unidad) : "") + (a.callsign ? " · " + esc(a.callsign) : ""); }).join("<br>") + '</div></details>';
-    $("rtSimADSB").onclick = simularTraficoMixto;
-    if ($("rtLimpiarADSB")) $("rtLimpiarADSB").onclick = function () { adsb = { aeronaves: [], descartadas: 0, fuente: null, consultado: 0, error: "", fallos: [] }; render(); pintarPanel(); };
+
     $("rtVisor").onclick = function () {
       var url = "https://globe.adsb.lol/?icaoFilter=" + N.HEX_AUTORIZADOS.join(",") + "&lat=4.5&lon=-74&zoom=6" + (window.innerWidth < 900 ? "&hideSidebar&hideButtons" : "");
       $("rtVisorCont").innerHTML = '<div class="hint" style="margin:8px 0 4px;">Visor de adsb.lol, también filtrado por los ICAO24. No permite reemplazar sus etiquetas: para eso está tu mapa.</div>' +
@@ -655,7 +770,7 @@
   function pintarAjustes(cont) {
     cont.innerHTML =
       '<div class="field" style="margin-bottom:10px;"><span class="lbl"><span>Fuente de datos</span></span>' +
-        '<div class="seg" id="rtSegFuente"><button type="button" data-f="demo" class="' + (cfg.fuente === "demo" ? "on" : "") + '">🧪 Demo local</button>' +
+        '<div class="seg" id="rtSegFuente"><button type="button" data-f="local" class="' + (cfg.fuente === "local" ? "on" : "") + '">📱 Este teléfono</button>' +
         '<button type="button" data-f="servidor" class="' + (cfg.fuente === "servidor" ? "on" : "") + '">☁️ Servidor (Claude)</button></div></div>' +
       '<div class="field" style="margin-bottom:10px;"><label class="lbl" for="rtUrl"><span>URL del servidor (Worker)</span></label><input id="rtUrl" class="inp" type="url" placeholder="https://rastreo-s3-baav1.SU-USUARIO.workers.dev" value="' + esc(cfg.url) + '"></div>' +
       '<div class="field" style="margin-bottom:10px;"><label class="lbl" for="rtTokL"><span>Clave de lectura (READ_TOKEN)</span></label><input id="rtTokL" class="inp" type="password" autocomplete="off" value="' + esc(cfg.tokenLectura) + '"></div>' +
@@ -675,8 +790,8 @@
       var cambioFuente = fuenteSel !== cfg.fuente;
       cfg = { fuente: fuenteSel, url: url, tokenLectura: $("rtTokL").value.trim(), tokenIngesta: $("rtTokI").value.trim(), intervalo: Number($("rtInt").value) || 20 };
       guardar(LS_CFG, cfg);
-      if (cambioFuente) estado = cfg.fuente === "demo" ? (leer(LS_DEMO, null) || N.estadoVacio()) : (leer(LS_CACHE, null) || N.estadoVacio());
-      if (cfg.fuente === "demo") { detenerSondeo(); aviso("Modo demo activado", "ok"); render(); return; }
+      if (cambioFuente) estado = cfg.fuente === "local" ? (leer(LS_LOCAL, null) || N.estadoVacio()) : (leer(LS_CACHE, null) || N.estadoVacio());
+      if (cfg.fuente === "local") { detenerSondeo(); adsb = { aeronaves: [], descartadas: 0, fuente: null, consultado: 0, error: "", fallos: [] }; aviso("Usando solo los mensajes que pegues en este teléfono", "ok"); render(); return; }
       fetch(url.replace(/\/+$/, "") + "/salud").then(function (r) { return r.json(); }).then(function (j) {
         aviso(j.ok ? "Servidor conectado · Claude " + (j.claude ? "configurado" : "SIN clave") + " · almacenamiento " + (j.kv ? "OK" : "SIN KV") : "El servidor respondió con error", j.ok && j.claude && j.kv ? "ok" : "warn");
       }).catch(function () { aviso("No se pudo conectar con el servidor", "err"); });

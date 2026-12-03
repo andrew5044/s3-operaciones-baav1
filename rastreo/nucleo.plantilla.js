@@ -5,7 +5,7 @@
    - Conversión de horas del mensaje a fecha/hora real (Colombia UTC-5)
    - Reglas de estado (despegue, posición, aterrizaje, novedad…)
    - Posición estimada por interpolación (tiempo transcurrido / velocidad)
-   - Intérprete local de mensajes (solo para la demo sin servidor)
+   - Intérprete local de mensajes (modo "Este teléfono", sin servidor)
    ARCHIVO GENERADO por rastreo/construir.py a partir de esta plantilla.
    ===================================================================== */
 (function (raiz) {
@@ -258,7 +258,7 @@
   }
 
   // ---------------------------------------------------------------
-  // Intérprete LOCAL (solo demo, sin servidor): reglas simples.
+  // Intérprete LOCAL (modo "Este teléfono", sin servidor): reglas simples.
   // En producción lo reemplaza Claude, que entiende redacción libre.
   // ---------------------------------------------------------------
   var NOMBRES_A_ICAO = [];
