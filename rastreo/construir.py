@@ -10,14 +10,9 @@ import json, re, pathlib
 RAIZ = pathlib.Path(__file__).resolve().parent.parent
 R = RAIZ / "rastreo"
 
-# Códigos ADS-B (ICAO24) de la flota
-HEX = {
-    "EJC-1106": "0ACA53", "EJC-1108": "0ACA88", "EJC-1101": "0AC9C6", "EJC-1116": "0AC9FC",
-    "EJC-1117": "0ACA87", "EJC-1118": "0AC40A", "EJC-1124": "0AC0F1", "EJC-1120": "0ACA4E",
-    "EJC-1125": "0ACA4B", "EJC-1126": "0AC10B", "EJC-1132": "0ACA48", "EJC-1133": "0ACA47",
-    "EJC-1134": "0AC74F", "EJC-1135": "0AC74E", "EJC-1136": "0AC74D", "EJC-1138": "0AC74C",
-    "EJC-1139": "0AC343", "EJC-1140": "0AC385", "EJC-1146": "0AC74A", "EJC-1147": "0AC749",
-}
+# Códigos ADS-B (ICAO24) de la flota: se leen de flota.json (registro editable)
+_registro = json.loads((RAIZ / "flota.json").read_text(encoding="utf-8"))
+HEX = {e["matricula"].strip(): e["hex"].strip().upper() for e in _registro["aeronaves"] if e.get("hex") and e.get("matricula")}
 
 html = (RAIZ / "index.html").read_text(encoding="utf-8")
 

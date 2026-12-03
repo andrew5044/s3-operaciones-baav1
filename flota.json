@@ -1,0 +1,32 @@
+{
+  "_instrucciones": [
+    "Registro de la flota para el radar ADS-B. Una línea por aeronave.",
+    "hex: código Mode S / ICAO 24 bits (6 caracteres hexadecimales, ej. 0ACA4E). Mayúsculas o minúsculas da igual.",
+    "matricula: la que se mostrará en el mapa aunque la fuente ADS-B la entregue vacía o como N/A.",
+    "tipo: código corto (B-350, B-200, C-90, TC-690, C-208B, AN-32, C-212). modelo: nombre completo.",
+    "unidad: unidad a la que pertenece. indicativo: indicativo de radio opcional (ej. HALCON21); si se deja vacío se usa el que transmita el avión.",
+    "Tras editar: guardar, hacer commit y push. La app lo lee en caliente; para el prompt del Worker ejecutar python3 rastreo/construir.py."
+  ],
+  "aeronaves": [
+    { "hex": "0AC9C6", "matricula": "EJC-1101", "tipo": "B-350", "modelo": "Beechcraft King Air 350", "unidad": "BAAV1", "indicativo": "" },
+    { "hex": "0ACA53", "matricula": "EJC-1106", "tipo": "TC-690", "modelo": "Aero Commander 690 (Turbo Commander)", "unidad": "BAAV1", "indicativo": "" },
+    { "hex": "0ACA88", "matricula": "EJC-1108", "tipo": "TC-690", "modelo": "Aero Commander 690 (Turbo Commander)", "unidad": "BAAV1", "indicativo": "" },
+    { "hex": "0AC9FC", "matricula": "EJC-1116", "tipo": "C-90", "modelo": "Beechcraft King Air C90", "unidad": "BAAV1", "indicativo": "" },
+    { "hex": "0ACA87", "matricula": "EJC-1117", "tipo": "B-200", "modelo": "Beechcraft King Air 200", "unidad": "BAAV1", "indicativo": "" },
+    { "hex": "0AC40A", "matricula": "EJC-1118", "tipo": "B-200", "modelo": "Beechcraft King Air 200", "unidad": "BAAV1", "indicativo": "" },
+    { "hex": "0ACA4E", "matricula": "EJC-1120", "tipo": "B-350", "modelo": "Beechcraft King Air 350", "unidad": "BAAV1", "indicativo": "" },
+    { "hex": "0AC0F1", "matricula": "EJC-1124", "tipo": "B-200", "modelo": "Beechcraft King Air 200", "unidad": "BAAV1", "indicativo": "" },
+    { "hex": "0ACA4B", "matricula": "EJC-1125", "tipo": "B-350", "modelo": "Beechcraft King Air 350", "unidad": "BAAV1", "indicativo": "" },
+    { "hex": "0AC10B", "matricula": "EJC-1126", "tipo": "B-350", "modelo": "Beechcraft King Air 350", "unidad": "BAAV1", "indicativo": "" },
+    { "hex": "0ACA48", "matricula": "EJC-1132", "tipo": "C-208B", "modelo": "Cessna 208B Grand Caravan", "unidad": "BAAV1", "indicativo": "" },
+    { "hex": "0ACA47", "matricula": "EJC-1133", "tipo": "C-208B", "modelo": "Cessna 208B Grand Caravan", "unidad": "BAAV1", "indicativo": "" },
+    { "hex": "0AC74F", "matricula": "EJC-1134", "tipo": "C-208B", "modelo": "Cessna 208B Grand Caravan", "unidad": "BAAV1", "indicativo": "" },
+    { "hex": "0AC74E", "matricula": "EJC-1135", "tipo": "C-208B", "modelo": "Cessna 208B Grand Caravan", "unidad": "BAAV1", "indicativo": "" },
+    { "hex": "0AC74D", "matricula": "EJC-1136", "tipo": "C-208B", "modelo": "Cessna 208B Grand Caravan", "unidad": "BAAV1", "indicativo": "" },
+    { "hex": "0AC74C", "matricula": "EJC-1138", "tipo": "C-208B", "modelo": "Cessna 208B Grand Caravan EX", "unidad": "BAAV1", "indicativo": "" },
+    { "hex": "0AC343", "matricula": "EJC-1139", "tipo": "C-208B", "modelo": "Cessna 208B Grand Caravan EX", "unidad": "BAAV1", "indicativo": "" },
+    { "hex": "0AC385", "matricula": "EJC-1140", "tipo": "C-208B", "modelo": "Cessna 208B Grand Caravan EX", "unidad": "BAAV1", "indicativo": "" },
+    { "hex": "0AC74A", "matricula": "EJC-1146", "tipo": "AN-32", "modelo": "Antonov An-32", "unidad": "BAAV1", "indicativo": "" },
+    { "hex": "0AC749", "matricula": "EJC-1147", "tipo": "AN-32", "modelo": "Antonov An-32", "unidad": "BAAV1", "indicativo": "" }
+  ]
+}

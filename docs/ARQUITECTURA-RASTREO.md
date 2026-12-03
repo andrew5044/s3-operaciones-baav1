@@ -213,7 +213,16 @@ Opciones, de la más recomendada a la menos:
   - Construcción del prompt con flota y aeródromos.
 - **App:** escenario completo en pantalla de iPhone y de escritorio, modo servidor con un Worker simulado, y regresión del mensaje de la orden de la noche (idéntico).
 
-## 10. Siguientes pasos sugeridos
+## 10. ADS-B sin censura y registro de la flota (`flota.json`)
+
+- **Registro:** `flota.json` (raíz) asocia cada código Mode S (hex ICAO 24 bits) con matrícula, tipo, modelo, unidad e indicativo. La app lo lee en caliente; `construir.py` también lo usa para el prompt del Worker.
+- **Interceptación** (`rastreo/adsb.js`): si el `hex` de una aeronave coincide con el registro, la matrícula, el modelo y la unidad del registro reemplazan lo que entregue la API (`N/A`, `N` o vacío).
+- **Fases:** `alt_baro === "ground"`, o menos de 50 kt a menos de 3 NM de un aeródromo → en tierra. Con 3 kt o más es **RODAJE** (círculo naranja pulsante con flecha de rumbo); con menos, **ESTACIONADO** (cuadro verde azulado "P"). En vuelo: avión amarillo orientado por el rumbo. La posición ADS-B real reemplaza a la estimada por mensajes.
+- **Fuentes, en orden:** Worker `GET /api/adsb` (consulta adsb.fi → airplanes.live → adsb.lol, con caché de 10 s) → airplanes.live directo → adsb.lol directo. adsb.fi no envía cabeceras CORS, así que solo funciona a través del Worker.
+- **Consulta:** radio de 250 NM desde SKBO, más una búsqueda global por los hex del registro. Se repite cada 15 s mientras el radar está visible.
+- **Prueba (3-dic-2026, 22:45 hora local):** adsb.fi respondió 200 con 7 aeronaves en 250 NM de SKBO, entre ellas un Bell 407 de la Policía (PNC-0930, `dbFlags` militar) **sin censura**. airplanes.live respondió 403 a una IP de centro de datos (pide registrarse por correo). Ninguna aeronave en tierra en SKBO: hace falta un receptor cerca de la plataforma.
+
+## 11. Siguientes pasos sugeridos
 - Mostrar el **indicativo de radio** (Halcón 21, etc.) cuando se conozca su equivalencia con cada matrícula.
 - Guardar el **historial de trayectorias** por día (KV con TTL o D1) para revisar vuelos pasados.
-- **Superponer posiciones ADS-B reales** cuando exista una fuente que permita consultas desde el servidor (receptor propio, por ejemplo).
+- **Receptor ADS-B propio** (RTL-SDR + Raspberry Pi) en la base de Bogotá, alimentando adsb.fi / airplanes.live: es lo que da cobertura de rodaje en plataforma.

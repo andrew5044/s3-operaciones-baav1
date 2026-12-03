@@ -5,7 +5,9 @@
      entre el último punto conocido y el destino (ETA reportada o velocidad
      crucero del tipo de aeronave), con el departamento que sobrevuela
    - Fuente "Servidor": Worker (Telegram → Claude → KV) · Fuente "Demo": local
-   - Capa ADS-B comunitaria filtrada por los códigos ICAO24 de la flota
+   - Capa ADS-B en vivo sin censura (rastreo/adsb.js): airplanes.live / adsb.fi /
+     adsb.lol. Cada hex que coincide con flota.json recibe su matrícula real,
+     aunque la API la entregue como N/A. Distingue vuelo, rodaje y estacionado
    Depende de rastreo/nucleo.js (window.RastreoNucleo).
    ===================================================================== */
 (function () {
@@ -31,6 +33,13 @@
   var mapa = null, capaDeptos = null, capaAeros = null, capaVuelos = null, deptos = null;
   var iniciado = false, visible = false, timerRender = null, timerSondeo = null;
   var panel = "aeronaves", seleccion = null, ultimoSondeo = 0, errorServidor = "";
+  // ADS-B en vivo
+  var A = window.ADSBEJC;
+  var LS_ADSB = "BAAV1_RASTREO_ADSB_V1";
+  var ADSB_INTERVALO_S = 15;
+  var adsbCfg = leer(LS_ADSB, null) || { activo: true, otros: true };
+  var adsb = { registro: {}, regTotal: 0, regErrores: [], lista: [], fuente: "", error: "", intentos: [], t: 0, cargando: false };
+  var capaADSB = null, timerADSB = null;
 
   function leer(k, d) { try { var v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }
   function guardar(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
@@ -117,7 +126,10 @@
       "#rtMapa.leaflet-container{background:#0a1120;font-family:inherit;}" +
       "#rtMapa .leaflet-bar a{background:#0e1525;color:#eef3fb;border-color:#31415f;}" +
       ".leaflet-control-attribution{background:rgba(10,16,29,.75)!important;color:#6b7c99!important;font-size:9px!important;}.leaflet-control-attribution a{color:#9aabc6!important;}" +
-      ".rt-iframe{width:100%;height:56vh;border:0;border-radius:12px;background:#0a1120;}" +
+      ".rt-taxi{width:22px;height:22px;border-radius:50%;background:var(--c);border:2px solid #0a1120;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 0 var(--c);animation:rtPulso 1.6s infinite;}" +
+      ".rt-park{width:18px;height:18px;margin:2px;border-radius:4px;background:var(--c);border:2px solid #0a1120;color:#0a1120;font:900 10px/14px system-ui;text-align:center;}" +
+      "@keyframes rtPulso{0%{box-shadow:0 0 0 0 var(--c);}70%{box-shadow:0 0 0 9px rgba(0,0,0,0);}100%{box-shadow:0 0 0 0 rgba(0,0,0,0);}}" +
+      ".rt-etq-vivo{border-color:#facc15!important;}" +
       "@media(min-width:900px){.rt-grid{grid-template-columns:minmax(0,1.7fr) minmax(360px,1fr);align-items:start;}.rt-mapa{height:calc(100vh - 170px);position:sticky;top:124px;}.rt-scroll{max-height:calc(100vh - 330px);overflow-y:auto;padding-right:4px;}}";
     document.head.appendChild(st);
   }
@@ -162,6 +174,7 @@
         .addTo(capaAeros);
     });
     capaVuelos = L.layerGroup().addTo(mapa);
+    capaADSB = L.layerGroup().addTo(mapa);
   }
 
   // ---------------------------------------------------------------
@@ -170,8 +183,11 @@
   function situacion() {
     var t = ahora();
     var lista = [];
+    var vivos = adsbPorMatricula();
     N.FLOTA.forEach(function (a) {
       var v = estado.vuelos[a.matricula];
+      var vivo = vivos[a.matricula] || null;
+      if (vivo) { lista.push({ a: a, v: v, vivo: vivo, clase: vivo.fase === "VUELO" ? "vuelo" : "tierra", depto: departamento(vivo.lat, vivo.lon) }); return; }
       if (!v) { lista.push({ a: a, v: null, clase: "sin" }); return; }
       if (v.estado === "EN_VUELO") {
         var p = N.posicionEstimada(v, t);
@@ -217,9 +233,10 @@
   function dibujarMapa(lista) {
     if (!mapa) return;
     capaVuelos.clearLayers();
+    dibujarADSB();
     var enTierraPorAero = {};
     lista.forEach(function (s) {
-      if (s.clase === "sin") return;
+      if (s.clase === "sin" || s.vivo) return;   // con ADS-B en vivo se dibuja la posición real
       var color = COLORES[s.clase] || "#94a3b8";
       if (s.v.estado === "EN_VUELO" && s.p) {
         var v = s.v, p = s.p;
@@ -264,9 +281,12 @@
             '<button id="rtBtnCentrar" title="Ver todo Colombia">🇨🇴</button>' +
             '<button id="rtBtnDeptos" class="on" title="Departamentos">🗺️</button>' +
             '<button id="rtBtnAeros" class="on" title="Aeródromos">🛬</button>' +
+            '<button id="rtBtnADSB" class="' + (adsbCfg.activo ? "on" : "") + '" title="ADS-B en vivo">📡</button>' +
+            '<button id="rtBtnOtros" class="' + (adsbCfg.otros ? "on" : "") + '" title="Otro tráfico ADS-B">🛩️</button>' +
             '<button id="rtBtnFull" title="Pantalla completa">⛶</button>' +
           '</div>' +
-          '<div class="rt-leyenda"><span><i style="background:#22c55e"></i>En vuelo</span><span><i style="background:#f59e0b"></i>ETA vencida</span><span><i style="background:#f43f5e"></i>+30 min sin reporte</span><span><i style="background:#38bdf8"></i>En tierra</span></div>' +
+          '<div class="rt-leyenda"><span><i style="background:#22c55e"></i>En vuelo</span><span><i style="background:#f59e0b"></i>ETA vencida</span><span><i style="background:#f43f5e"></i>+30 min sin reporte</span><span><i style="background:#38bdf8"></i>En tierra</span>' +
+            '<span><i style="background:#facc15"></i>📡 ADS-B vuelo</span><span><i style="background:#fb923c"></i>📡 Rodaje</span><span><i style="background:#2dd4bf;border-radius:2px"></i>📡 Estacionado</span></div>' +
         '</div>' +
         '<div>' +
           '<div class="rt-kpis" id="rtKpis"></div>' +
@@ -291,6 +311,16 @@
     $("rtBtnCentrar").onclick = function () { if (mapa) mapa.setView([4.3, -73.8], 6); };
     $("rtBtnDeptos").onclick = function () { alternarCapa(capaDeptos, this); };
     $("rtBtnAeros").onclick = function () { alternarCapa(capaAeros, this); };
+    $("rtBtnADSB").onclick = function () {
+      adsbCfg.activo = !adsbCfg.activo; guardar(LS_ADSB, adsbCfg);
+      this.className = adsbCfg.activo ? "on" : "";
+      if (adsbCfg.activo) programarADSB(); else { detenerADSB(); adsb.lista = []; }
+      render(); if (panel === "adsb") pintarPanel();
+    };
+    $("rtBtnOtros").onclick = function () {
+      adsbCfg.otros = !adsbCfg.otros; guardar(LS_ADSB, adsbCfg);
+      this.className = adsbCfg.otros ? "on" : ""; render();
+    };
     $("rtBtnFull").onclick = function () {
       var w = $("rtMapaWrap"); var f = w.classList.toggle("full");
       this.textContent = f ? "✕" : "⛶";
@@ -329,6 +359,19 @@
   function tarjeta(s) {
     var a = s.a, v = s.v, p = s.p;
     var cuerpo = "";
+    if (s.vivo) {
+      var x = s.vivo;
+      cuerpo = '<div style="display:flex;justify-content:space-between;gap:6px;align-items:center;margin-top:5px;">' +
+        '<div style="font-family:ui-monospace,Menlo,monospace;font-weight:900;font-size:12.5px;">' + esc(textoFase(x)) + '</div>' +
+        '<span class="pill ' + (x.fase === "VUELO" ? "pill-amber" : "pill-gray") + '">📡 ADS-B en vivo</span></div>' +
+        '<div class="rt-meta" style="margin-top:6px;"><span>' + (x.fase === "VUELO" ? 'Sobre <b>' + esc(s.depto || "—") + '</b>' : 'En <b>' + esc(x.aerodromo ? x.aerodromo.nombre : (s.depto || "—")) + '</b>') + '</span>' +
+        '<span>' + (x.altFt != null && x.fase === "VUELO" ? '<b>' + x.altFt.toLocaleString("es-CO") + '</b> ft · ' : '') + '<b>' + (x.gs != null ? x.gs : "—") + '</b> kt</span>' +
+        '<span>' + (x.indicativo ? '📻 <b>' + esc(x.indicativo) + '</b>' : 'hex ' + esc(x.hex.toUpperCase())) + '</span></div>';
+      if (v && v.novedad) cuerpo += '<div style="font-size:11px;color:#fde68a;margin-top:6px;">⚠️ ' + esc(v.novedad) + '</div>';
+      return '<div class="rt-card ' + s.clase + (seleccion === a.matricula ? " sel" : "") + '" data-mat="' + esc(a.matricula) + '" style="border-left-color:' + colorFase(x.fase) + ';">' +
+        '<div style="display:flex;justify-content:space-between;gap:6px;"><div style="font-weight:900;font-size:14px;">' + esc(a.matricula) + ' <span style="font-size:11px;color:var(--muted);font-weight:600;">' + esc(x.modelo || a.modelo) + '</span></div>' +
+        '<span style="font-size:10px;color:var(--faint);">' + (x.vistoSeg != null ? "hace " + Math.round(x.vistoSeg) + " s" : "") + '</span></div>' + cuerpo + '</div>';
+    }
     if (v.estado === "EN_VUELO") {
       var etiqueta = s.clase === "alerta" ? '<span class="pill pill-red">🚨 Sin reporte</span>' : s.clase === "atraso" ? '<span class="pill pill-amber">⚠️ ETA vencida</span>' : '<span class="pill pill-green">● En vuelo</span>';
       cuerpo = '<div style="display:flex;justify-content:space-between;gap:6px;align-items:center;margin-top:5px;">' +
@@ -369,8 +412,8 @@
         seleccion = c.getAttribute("data-mat");
         var s = situacion().filter(function (x) { return x.a.matricula === seleccion; })[0];
         if (mapa && s) {
-          var ll = s.p ? [s.p.lat, s.p.lon] : (s.v.ubicacion && N.AERODROMOS[s.v.ubicacion] ? [N.AERODROMOS[s.v.ubicacion].lat, N.AERODROMOS[s.v.ubicacion].lon] : null);
-          if (ll) mapa.setView(ll, Math.max(mapa.getZoom(), 7));
+          var ll = s.vivo ? [s.vivo.lat, s.vivo.lon] : s.p ? [s.p.lat, s.p.lon] : (s.v.ubicacion && N.AERODROMOS[s.v.ubicacion] ? [N.AERODROMOS[s.v.ubicacion].lat, N.AERODROMOS[s.v.ubicacion].lon] : null);
+          if (ll) mapa.setView(ll, Math.max(mapa.getZoom(), s.vivo && s.vivo.fase !== "VUELO" ? 12 : 7));
           if (window.innerWidth < 900) $("rtMapaWrap").scrollIntoView({ behavior: "smooth", block: "start" });
         }
         render();
@@ -488,12 +531,42 @@
 
   // ----- ADS-B comunitario (respaldo) -----
   function pintarADSB(cont) {
-    var hex = N.FLOTA.filter(function (a) { return a.hex; }).map(function (a) { return a.hex.toLowerCase(); });
-    var url = "https://globe.adsb.lol/?icaoFilter=" + hex.join(",") + "&lat=4.5&lon=-74&zoom=6" + (window.innerWidth < 900 ? "&hideSidebar&hideButtons" : "");
-    cont.innerHTML =
-      '<div class="aviso">📡 Capa de respaldo: muestra en vivo <b>solo</b> las ' + hex.length + ' aeronaves con código ADS-B, cuando transmiten y hay receptor cerca. En Colombia la cobertura comunitaria es escasa.</div>' +
-      '<iframe class="rt-iframe" src="' + url + '" title="ADS-B comunitario de la flota" referrerpolicy="no-referrer" loading="lazy"></iframe>' +
-      '<div style="font-size:10.5px;color:var(--faint);margin-top:6px;">Fuente: adsb.lol (sin filtros militares). Códigos: ' + hex.join(", ").toUpperCase() + '</div>';
+    var flota = adsb.lista.filter(function (x) { return x.flota; });
+    var otros = adsb.lista.length - flota.length;
+    var estadoTxt = !adsbCfg.activo ? '<span class="pill pill-gray">Apagado</span>' :
+      adsb.error ? '<span class="pill pill-red">Sin fuente</span>' :
+      adsb.t ? '<span class="pill pill-green">' + esc(adsb.fuente) + ' · ' + hhmm(adsb.t) + '</span>' : '<span class="pill pill-gray">Consultando…</span>';
+    var h = '<div class="aviso">📡 <b>ADS-B sin censura</b> (sin filtros LADD/militares). Cada código Mode S que coincide con <code>flota.json</code> se muestra con su matrícula real aunque la red lo entregue como <i>N/A</i>. Radio: ' + A.CENTRO.radioNM + ' NM desde SKBO + búsqueda global de los ' + adsb.regTotal + ' hex de la flota.</div>' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin:8px 0;flex-wrap:wrap;">' + estadoTxt +
+      '<span style="font-size:11px;color:var(--muted);">Flota en vivo: <b>' + flota.length + '</b> · otro tráfico: <b>' + otros + '</b></span>' +
+      '<button class="btn" id="rtADSBYa" style="min-height:32px;padding:4px 10px;font-size:11.5px;">↻ Actualizar</button></div>';
+    if (adsb.error) h += '<div class="vacio" style="text-align:left;font-size:11.5px;">' + esc(adsb.error) + (adsb.intentos.length ? '<br><span style="color:var(--faint);">' + adsb.intentos.map(esc).join("<br>") + '</span>' : '') +
+      (cfg.url ? '' : '<br><br>Recomendado: configure el Worker en ⚙️; adsb.fi solo se puede consultar a través de él.') + '</div>';
+    if (flota.length) {
+      h += flota.map(function (x) {
+        var censurado = !x.apiMatricula || !x.apiIndicativo;
+        return '<div class="rt-card" data-hex="' + esc(x.hex) + '" style="border-left-color:' + colorFase(x.fase) + ';">' +
+          '<div style="display:flex;justify-content:space-between;gap:6px;"><div style="font-weight:900;font-size:14px;">' + esc(x.matricula) + ' <span style="font-size:11px;color:var(--muted);font-weight:600;">' + esc(x.modelo || "") + '</span></div>' +
+          '<span style="font-size:10px;color:var(--faint);">' + esc(x.unidad || "") + '</span></div>' +
+          '<div class="rt-meta" style="margin-top:5px;"><span><b>' + esc(textoFase(x)) + '</b></span><span>' + (x.fase !== "VUELO" ? "en tierra" : (x.altFt != null ? x.altFt.toLocaleString("es-CO") + ' ft' : "—")) + ' · ' + (x.gs != null ? x.gs : "—") + ' kt</span>' +
+          '<span>hex ' + esc(x.hex.toUpperCase()) + (x.squawk ? ' · sq ' + esc(x.squawk) : '') + '</span></div>' +
+          (censurado ? '<div style="font-size:10.5px;color:var(--faint);margin-top:4px;">La red entregó: matrícula ' + esc(x.apiMatricula || "N/A") + ' · indicativo ' + esc(x.apiIndicativo || "N/A") + ' → corregido con flota.json</div>' : '') +
+          '</div>';
+      }).join("");
+    } else if (adsbCfg.activo && adsb.t) {
+      h += '<div class="vacio">Ninguna aeronave de la flota está transmitiendo dentro de la cobertura en este momento.</div>';
+    }
+    if (adsb.regErrores.length) h += '<div class="aviso" style="border-color:var(--warn);">⚠️ Revise flota.json:<br>' + adsb.regErrores.map(esc).join("<br>") + '</div>';
+    h += '<details style="margin-top:8px;"><summary style="cursor:pointer;font-size:11px;font-weight:800;color:var(--muted);">Registro hex → matrícula (' + adsb.regTotal + ')</summary><div style="font-size:11px;color:var(--faint);margin-top:6px;line-height:1.7;font-family:ui-monospace,Menlo,monospace;">' +
+      Object.keys(adsb.registro).sort().map(function (k) { var e = adsb.registro[k]; return k.toUpperCase() + ' → ' + esc(e.matricula) + ' · ' + esc(e.modelo || e.tipo || "") + (e.unidad ? ' · ' + esc(e.unidad) : ''); }).join("<br>") +
+      '</div><div style="font-size:10.5px;color:var(--faint);margin-top:6px;">Para agregar o corregir aeronaves edite <code>flota.json</code> en la raíz del repositorio.</div></details>';
+    cont.innerHTML = h;
+    $("rtADSBYa").onclick = function () { consultarADSB(true); };
+    cont.onclick = function (e) {
+      var c = e.target.closest(".rt-card[data-hex]"); if (!c || !mapa) return;
+      var x = adsb.lista.filter(function (y) { return y.hex === c.getAttribute("data-hex"); })[0];
+      if (x) { mapa.setView([x.lat, x.lon], x.fase === "VUELO" ? Math.max(mapa.getZoom(), 8) : 12); if (window.innerWidth < 900) $("rtMapaWrap").scrollIntoView({ behavior: "smooth", block: "start" }); }
+    };
   }
 
   // ----- Ajustes -----
@@ -526,6 +599,7 @@
         aviso(j.ok ? "Servidor conectado · Claude " + (j.claude ? "configurado" : "SIN clave") + " · almacenamiento " + (j.kv ? "OK" : "SIN KV") : "El servidor respondió con error", j.ok && j.claude && j.kv ? "ok" : "warn");
       }).catch(function () { aviso("No se pudo conectar con el servidor", "err"); });
       programarSondeo();
+      programarADSB();
     };
   }
 
@@ -552,6 +626,104 @@
   function detenerSondeo() { if (timerSondeo) { clearInterval(timerSondeo); timerSondeo = null; } }
 
   // ---------------------------------------------------------------
+  // ADS-B en vivo (rastreo/adsb.js + flota.json)
+  // ---------------------------------------------------------------
+  var FASE_COLOR = { VUELO: "#facc15", RODAJE: "#fb923c", ESTACIONADO: "#2dd4bf" };
+  function colorFase(f) { return FASE_COLOR[f] || "#94a3b8"; }
+  function textoFase(x) {
+    if (x.fase === "VUELO") return "✈️ En vuelo" + (x.vs != null && Math.abs(x.vs) > 300 ? (x.vs > 0 ? " ↑" : " ↓") : "");
+    var lugar = x.aerodromo ? " · " + x.aerodromo.icao : "";
+    return (x.fase === "RODAJE" ? "🛞 Rodaje" : "🅿️ Estacionado") + lugar;
+  }
+  function adsbPorMatricula() {
+    var m = {};
+    if (!adsbCfg.activo) return m;
+    adsb.lista.forEach(function (x) { if (x.flota) m[x.matricula] = x; });
+    return m;
+  }
+  function cargarRegistro() {
+    return fetch("flota.json", { cache: "no-store" }).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    }).then(function (doc) {
+      var r = A.indexarRegistro(doc);
+      adsb.registro = r.indice; adsb.regTotal = r.total; adsb.regErrores = r.errores;
+    }).catch(function (e) {
+      // Respaldo: los hex que vienen en el núcleo generado
+      var lista = N.FLOTA.filter(function (a) { return a.hex; }).map(function (a) { return { hex: a.hex, matricula: a.matricula, tipo: a.tipo, modelo: a.modelo }; });
+      var r = A.indexarRegistro(lista);
+      adsb.registro = r.indice; adsb.regTotal = r.total; adsb.regErrores = ["No se pudo leer flota.json (" + e.message + "); se usan los códigos del núcleo"];
+    });
+  }
+  function consultarADSB(manual) {
+    if (!A || !adsbCfg.activo || adsb.cargando) return Promise.resolve();
+    adsb.cargando = true;
+    var usarWorker = cfg.url && /^https:\/\//i.test(cfg.url);
+    return A.consultar({ worker: usarWorker ? cfg.url : null, token: cfg.tokenLectura, hexes: Object.keys(adsb.registro) })
+      .then(function (r) {
+        adsb.lista = A.procesarRespuestas(r.respuestas, adsb.registro, N.AERODROMOS);
+        adsb.fuente = r.fuente; adsb.intentos = r.intentos || []; adsb.error = ""; adsb.t = Date.now();
+        if (manual) aviso("ADS-B: " + adsb.lista.filter(function (x) { return x.flota; }).length + " de la flota · " + adsb.lista.length + " en total", "ok");
+      }).catch(function (e) {
+        adsb.error = e.message; adsb.intentos = e.intentos || [];
+        // Si la última lectura buena tiene más de 2 min, se borra para no mostrar posiciones viejas
+        if (Date.now() - adsb.t > 120000) adsb.lista = [];
+        if (manual) aviso("ADS-B: " + e.message, "err");
+      }).then(function () {
+        adsb.cargando = false; render(); if (panel === "adsb") pintarPanel();
+      });
+  }
+  function programarADSB() {
+    detenerADSB();
+    if (!A || !adsbCfg.activo || !visible) return;
+    consultarADSB(false);
+    timerADSB = setInterval(function () { if (document.visibilityState === "visible") consultarADSB(false); }, ADSB_INTERVALO_S * 1000);
+  }
+  function detenerADSB() { if (timerADSB) { clearInterval(timerADSB); timerADSB = null; } }
+
+  function iconoADSB(x) {
+    var c = colorFase(x.fase);
+    if (x.fase === "VUELO") {
+      var svg = '<svg class="rt-avion" width="' + (x.flota ? 32 : 18) + '" height="' + (x.flota ? 32 : 18) + '" viewBox="0 0 24 24" style="transform:rotate(' + Math.round(x.rumbo || 0) + 'deg)"><path fill="' + (x.flota ? c : (x.militar ? "#c084fc" : "#64748b")) + '" stroke="#0a1120" stroke-width=".8" d="M12 1.5c.8 0 1.4 1 1.4 2.4v5.3l7.6 4.4v2.1l-7.6-2.3v4.9l2.3 1.7v1.6L12 20.6l-3.7 1v-1.6l2.3-1.7v-4.9l-7.6 2.3v-2.1l7.6-4.4V3.9c0-1.4.6-2.4 1.4-2.4z"/></svg>';
+      var sz = x.flota ? 32 : 18;
+      return L.divIcon({ html: svg, className: "", iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2], popupAnchor: [0, -10] });
+    }
+    // En tierra: rodaje = círculo naranja con anillo animado y flecha de rumbo; estacionado = cuadro verde azulado
+    var col = x.flota ? c : "#64748b";
+    var html = x.fase === "RODAJE"
+      ? '<div class="rt-taxi" style="--c:' + col + '"><svg width="14" height="14" viewBox="0 0 24 24" style="transform:rotate(' + Math.round(x.rumbo || 0) + 'deg)"><path fill="#0a1120" d="M12 2l6 14h-12z"/></svg></div>'
+      : '<div class="rt-park" style="--c:' + col + '">P</div>';
+    return L.divIcon({ html: html, className: "", iconSize: [22, 22], iconAnchor: [11, 11], popupAnchor: [0, -10] });
+  }
+  function popupADSB(x) {
+    var h = '<div style="font-weight:900;font-size:14px;">' + esc(x.matricula || x.hex.toUpperCase()) + ' <span style="color:#9aabc6;font-weight:600;font-size:11px;">' + esc(x.modelo || "") + '</span></div>';
+    h += '<div style="margin:4px 0;"><b style="color:' + colorFase(x.fase) + ';">' + esc(textoFase(x)) + '</b>' + (x.unidad ? ' · ' + esc(x.unidad) : '') + '</div>';
+    if (x.indicativo) h += '<div>Indicativo: <b>' + esc(x.indicativo) + '</b></div>';
+    h += '<div>' + (x.fase === "VUELO" ? 'Altitud: <b>' + (x.altFt != null ? x.altFt.toLocaleString("es-CO") + " ft" : "—") + '</b> · ' : '') + 'Velocidad: <b>' + (x.gs != null ? x.gs + " kt" : "—") + '</b> · Rumbo: <b>' + Math.round(x.rumbo || 0) + '°</b></div>';
+    h += '<div style="color:#9aabc6;font-size:10.5px;">Hex ' + esc(x.hex.toUpperCase()) + (x.squawk ? ' · squawk ' + esc(x.squawk) : '') + (x.mlat ? ' · MLAT' : '') + (x.militar ? ' · militar' : '') + (x.vistoSeg != null ? ' · hace ' + Math.round(x.vistoSeg) + ' s' : '') + '</div>';
+    if (x.flota && (!x.apiMatricula || !x.apiIndicativo)) h += '<div style="color:#6b7c99;font-size:10.5px;margin-top:4px;">La red la entregó como ' + esc(x.apiMatricula || "N/A") + ' / ' + esc(x.apiIndicativo || "N/A") + '; identificada por flota.json.</div>';
+    h += '<div style="color:#9aabc6;font-size:10.5px;margin-top:4px;border-top:1px solid #22304a;padding-top:4px;">📡 Posición REAL por ADS-B · ' + esc(adsb.fuente) + '</div>';
+    return h;
+  }
+  function dibujarADSB() {
+    if (!capaADSB) return;
+    capaADSB.clearLayers();
+    if (!adsbCfg.activo) return;
+    adsb.lista.forEach(function (x) {
+      if (!x.flota && !adsbCfg.otros) return;
+      var mk = L.marker([x.lat, x.lon], { icon: iconoADSB(x), zIndexOffset: x.flota ? 2000 : 0 }).bindPopup(popupADSB(x), { maxWidth: 290 });
+      if (x.flota) {
+        mk.bindTooltip(x.matricula.replace("EJC-", "") + (x.fase === "VUELO" ? "" : x.fase === "RODAJE" ? " · rodaje" : " · tierra"), { permanent: true, direction: "right", offset: [12, 0], className: "rt-etq rt-etq-vivo" });
+        mk.on("click", function () { seleccion = x.matricula; pintarPanel(); });
+        if (seleccion === x.matricula) setTimeout(function () { mk.openPopup(); }, 0);
+      } else if (x.matricula || x.indicativo) {
+        mk.bindTooltip(esc(x.indicativo || x.matricula), { direction: "top", className: "rt-etq" });
+      }
+      mk.addTo(capaADSB);
+    });
+  }
+
+  // ---------------------------------------------------------------
   // Render general
   // ---------------------------------------------------------------
   function render() {
@@ -568,6 +740,7 @@
       if (!iniciado) {
         if (!N) { $("viewRadar").innerHTML = '<div class="vacio">Falta rastreo/nucleo.js</div>'; return; }
         estilos(); construir(); iniciado = true; pintarPanel();
+        if (A) cargarRegistro().then(function () { programarADSB(); if (panel === "adsb") pintarPanel(); });
         cargarLeaflet().then(function () { crearMapa(); render(); })
           .catch(function (e) { $("rtMapa").innerHTML = '<div class="vacio" style="margin:20px;">' + esc(e.message) + '</div>'; });
       }
@@ -575,10 +748,12 @@
       render();
       if (!timerRender) timerRender = setInterval(function () { if (visible && document.visibilityState === "visible") render(); }, 5000);
       programarSondeo();
+      if (A && adsb.regTotal) programarADSB();
     },
     ocultar: function () {
       visible = false;
       detenerSondeo();
+      detenerADSB();
       if (timerRender) { clearInterval(timerRender); timerRender = null; }
     },
     procesar: procesarTexto

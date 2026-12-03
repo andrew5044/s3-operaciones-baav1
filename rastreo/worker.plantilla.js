@@ -7,6 +7,7 @@
      POST /telegram            Webhook del bot (cabecera X-Telegram-Bot-Api-Secret-Token)
      POST /api/mensajes        Ingesta manual (Authorization: Bearer INGEST_TOKEN)  {texto, fecha?}
      GET  /api/vuelos          Estado para el mapa (?token=READ_TOKEN si está configurado)
+     GET  /api/adsb?hex=a,b,c  ADS-B sin censura (adsb.fi → airplanes.live → adsb.lol), misma clave de lectura
      POST /api/reiniciar       Borra el estado (Authorization: Bearer INGEST_TOKEN)
      GET  /salud               Comprobación rápida
 
@@ -53,6 +54,39 @@ function tokenValido(req, esperado) {
   if (!esperado) return false;
   const a = req.headers.get("Authorization") || "";
   return a === "Bearer " + esperado;
+}
+
+// ---- ADS-B sin censura -------------------------------------------------
+// adsb.fi no envía cabeceras CORS, así que el navegador no puede llamarlo
+// directo: el Worker hace de puente. Respuesta guardada 10 s en la caché del
+// borde para no pasar de ~1 consulta/segundo aunque haya varios teléfonos.
+const ADSB_CENTRO = { lat: 4.7016, lon: -74.1469, nm: 250 };   // SKBO, 250 NM
+const ADSB_FUENTES = [
+  { nombre: "adsb.fi", punto: c => `https://opendata.adsb.fi/api/v2/lat/${c.lat}/lon/${c.lon}/dist/${c.nm}`, hex: l => `https://opendata.adsb.fi/api/v2/hex/${l}` },
+  { nombre: "airplanes.live", punto: c => `https://api.airplanes.live/v2/point/${c.lat}/${c.lon}/${c.nm}`, hex: l => `https://api.airplanes.live/v2/hex/${l}` },
+  { nombre: "adsb.lol", punto: c => `https://api.adsb.lol/v2/point/${c.lat}/${c.lon}/${c.nm}`, hex: l => `https://api.adsb.lol/v2/icao/${l}` }
+];
+const pausa = ms => new Promise(ok => setTimeout(ok, ms));
+
+async function consultarADSB(hexes) {
+  const intentos = [];
+  for (const f of ADSB_FUENTES) {
+    const urls = [f.punto(ADSB_CENTRO)].concat(hexes.length ? [f.hex(hexes.join(","))] : []);
+    const respuestas = [];
+    try {
+      for (let i = 0; i < urls.length; i++) {
+        if (i) await pausa(1100);
+        const r = await fetch(urls[i], { headers: { "User-Agent": "s3-baav1-radar", "Accept": "application/json" }, cf: { cacheTtl: 0 } });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        respuestas.push(await r.json());
+      }
+      return { fuente: f.nombre, respuestas, intentos };
+    } catch (e) {
+      intentos.push(f.nombre + ": " + e.message);
+      if (respuestas.length) return { fuente: f.nombre + " (parcial)", respuestas, intentos };
+    }
+  }
+  return { error: "Ninguna fuente ADS-B respondió", intentos };
 }
 
 async function leerEstado(env) {
@@ -154,6 +188,25 @@ export default {
           return json({ error: "no autorizado" }, h, 401);
         }
         return json(await leerEstado(env), h);
+      }
+
+      // ---- ADS-B sin censura (puente) --------------------------------------
+      if (url.pathname === "/api/adsb" && req.method === "GET") {
+        if (env.READ_TOKEN && url.searchParams.get("token") !== env.READ_TOKEN && !tokenValido(req, env.READ_TOKEN)) {
+          return json({ error: "no autorizado" }, h, 401);
+        }
+        const hexes = [...new Set((url.searchParams.get("hex") || "").toLowerCase().split(",")
+          .map(x => x.trim()).filter(x => /^[0-9a-f]{6}$/.test(x)))].sort().slice(0, 100);
+        const clave = new Request("https://cache.interna/adsb?hex=" + hexes.join(","));
+        const cache = typeof caches !== "undefined" ? caches.default : null;
+        let cuerpo = cache ? await cache.match(clave).then(r => r && r.text()) : null;
+        if (!cuerpo) {
+          const r = await consultarADSB(hexes);
+          r.consultado = new Date().toISOString();
+          cuerpo = JSON.stringify(r);
+          if (cache && !r.error) ctx.waitUntil(cache.put(clave, new Response(cuerpo, { headers: { "Cache-Control": "max-age=10" } })));
+        }
+        return new Response(cuerpo, { status: 200, headers: h });
       }
 
       if (url.pathname === "/api/reiniciar" && req.method === "POST") {
