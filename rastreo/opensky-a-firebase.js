@@ -11,7 +11,7 @@
    Variables de entorno (secretos opcionales del repositorio):
      OPENSKY_CLIENT_ID / OPENSKY_CLIENT_SECRET  cuenta gratuita de OpenSky (más consultas)
      FIREBASE_URL      por defecto la base de la app
-     INTERVALO_S       segundos entre consultas (por defecto 90 con cuenta, 180 sin cuenta)
+     INTERVALO_S       segundos entre consultas (90 con cuenta; 660 sin cuenta: 400 créditos/día, 3 por consulta)
      DURACION_MIN      minutos que dura el ciclo (por defecto 340)
    ===================================================================== */
 "use strict";
@@ -20,7 +20,7 @@ const N = require(path.join(__dirname, "nucleo.js"));
 
 const FIREBASE = (process.env.FIREBASE_URL || "https://baav1-d1225-default-rtdb.firebaseio.com").replace(/\/+$/, "");
 const CON_CUENTA = !!(process.env.OPENSKY_CLIENT_ID && process.env.OPENSKY_CLIENT_SECRET);
-const INTERVALO_S = Number(process.env.INTERVALO_S) || (CON_CUENTA ? 90 : 180);
+const INTERVALO_S = Number(process.env.INTERVALO_S) || (CON_CUENTA ? 90 : 660);
 const DURACION_MS = (Number(process.env.DURACION_MIN) || 340) * 60000;
 const ZONA = "lamin=-4.5&lomin=-80&lamax=13.5&lomax=-66.5";   // Colombia (incluye San Andrés)
 const URL_ESTADOS = "https://opensky-network.org/api/states/all?" + ZONA;

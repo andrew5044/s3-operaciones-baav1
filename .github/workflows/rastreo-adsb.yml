@@ -1,7 +1,8 @@
 name: Radar ADS-B (OpenSky → Firebase)
 
 # Mantiene el radar alimentado con datos ADS-B reales de OpenSky Network.
-# Cada ejecución corre ~5 h 40 min consultando cada 1,5–3 minutos;
+# Cada ejecución corre ~5 h 40 min: consulta cada 11 min sin cuenta de OpenSky,
+# o cada 90 s si se agregan los secretos OPENSKY_CLIENT_ID y OPENSKY_CLIENT_SECRET;
 # el horario vuelve a lanzarla para que no haya cortes.
 on:
   schedule:
