@@ -7,6 +7,7 @@
      POST /telegram            Webhook del bot (cabecera X-Telegram-Bot-Api-Secret-Token)
      POST /api/mensajes        Ingesta manual (Authorization: Bearer INGEST_TOKEN)  {texto, fecha?}
      GET  /api/vuelos          Estado para el mapa (?token=READ_TOKEN si está configurado)
+     GET  /api/adsb            ADS-B en vivo SOLO de la flota autorizada, con "N/A" reemplazados
      POST /api/reiniciar       Borra el estado (Authorization: Bearer INGEST_TOKEN)
      GET  /salud               Comprobación rápida
 
@@ -18,6 +19,10 @@
      TELEGRAM_CHAT_IDS  (opcional) ids de chat permitidos, separados por coma
      ORIGEN_PERMITIDO   (opcional) por defecto https://andrew5044.github.io
      MODELO             (opcional) por defecto claude-haiku-5-5
+     ADSB_FUENTES       (opcional) orden de fuentes: receptor,adsbx,adsblol,airplaneslive,adsbfi
+     ADSB_RECEPTOR_URL  (opcional) aircraft.json de un receptor propio (tar1090/readsb)
+     ADSBX_RAPIDAPI_KEY (opcional, secreto) clave de ADS-B Exchange en RapidAPI (de pago)
+     ADSB_CACHE_S       (opcional) segundos de caché de /api/adsb, por defecto 15
    Enlace KV: RASTREO
    El bot NUNCA escribe en el grupo: solo lee.
    ===================================================================== */
@@ -30,7 +35,7 @@ const HERRAMIENTA = /*__ESQUEMA__*/{};
 const CLAVE_ESTADO = "estado_v1";
 
 function promptSistema() {
-  const flota = N.FLOTA.map(a => `  - ${a.matricula} (${a.modelo}${a.hex ? ", ADS-B " + a.hex : ""})`).join("\n");
+  const flota = N.FLOTA.map(a => `  - ${a.matricula} (${a.modelo}${a.hex ? ", ADS-B " + a.hex : ""}${a.callsign ? ", indicativo " + a.callsign : ""}${a.unidad ? ", unidad " + a.unidad : ""})`).join("\n");
   const aer = Object.keys(N.AERODROMOS).map(c => `${c}=${N.AERODROMOS[c].nombre}`).join("; ");
   return PROMPT_SISTEMA_PLANTILLA.replace("{{FLOTA}}", flota).replace("{{AERODROMOS}}", "  " + aer);
 }
@@ -92,6 +97,47 @@ async function interpretarConClaude(env, texto, refMs) {
   const uso = (j.content || []).find(b => b.type === "tool_use" && b.name === HERRAMIENTA.name);
   if (!uso) throw new Error("Claude no devolvió la herramienta esperada");
   return uso.input;
+}
+
+// ---------------------------------------------------------------
+// ADS-B HÍBRIDO: varias fuentes en cadena, filtro estricto por ICAO24
+// y sobrescritura de "N/A" con la base interna (nucleo.filtrarADSB)
+// ---------------------------------------------------------------
+const FUENTES_ADSB = {
+  // Receptor propio (tar1090/readsb): la opción más confiable para cobertura militar.
+  receptor: env => env.ADSB_RECEPTOR_URL ? [{ url: env.ADSB_RECEPTOR_URL, headers: {} }] : null,
+  // ADS-B Exchange vía RapidAPI (de pago, sí acepta consultas desde servidores). Una consulta por hex.
+  adsbx: env => env.ADSBX_RAPIDAPI_KEY ? N.HEX_AUTORIZADOS.map(h => ({
+    url: "https://adsbexchange-com1.p.rapidapi.com/v2/hex/" + h + "/",
+    headers: { "X-RapidAPI-Key": env.ADSBX_RAPIDAPI_KEY, "X-RapidAPI-Host": "adsbexchange-com1.p.rapidapi.com" }
+  })) : null,
+  // Redes comunitarias sin filtro militar (suelen bloquear consultas desde la nube).
+  adsblol: () => [{ url: "https://api.adsb.lol/v2/hex/" + N.HEX_AUTORIZADOS.join(","), headers: {} }],
+  airplaneslive: () => [{ url: "https://api.airplanes.live/v2/hex/" + N.HEX_AUTORIZADOS.join(","), headers: {} }],
+  adsbfi: () => [{ url: "https://opendata.adsb.fi/api/v2/hex/" + N.HEX_AUTORIZADOS.join(","), headers: {} }]
+};
+
+async function consultarADSB(env) {
+  const orden = (env.ADSB_FUENTES || "receptor,adsbx,adsblol,airplaneslive,adsbfi").split(",").map(s => s.trim()).filter(Boolean);
+  const fallos = [];
+  for (const nombre of orden) {
+    const peticiones = FUENTES_ADSB[nombre] && FUENTES_ADSB[nombre](env);
+    if (!peticiones) continue;
+    try {
+      const respuestas = await Promise.all(peticiones.map(p => fetch(p.url, { headers: Object.assign({ "Accept": "application/json", "User-Agent": "S3-BAAV1-Radar/2.0" }, p.headers) })));
+      const malas = respuestas.filter(r => !r.ok);
+      if (malas.length === respuestas.length) { fallos.push(nombre + " " + malas[0].status); continue; }
+      let crudos = [];
+      for (const r of respuestas) {
+        if (!r.ok) continue;
+        const j = await r.json();
+        crudos = crudos.concat(j.ac || j.aircraft || j.states || j.data || []);
+      }
+      const { aeronaves, descartadas } = N.filtrarADSB(crudos, nombre);
+      return { fuente: nombre, consultado: new Date().toISOString(), total: aeronaves.length, descartadas, aeronaves, fallos };
+    } catch (e) { fallos.push(nombre + " " + e.message); }
+  }
+  return { fuente: null, consultado: new Date().toISOString(), total: 0, descartadas: 0, aeronaves: [], fallos };
 }
 
 /** Procesa un mensaje: dedup → Claude → reglas de estado → KV */
@@ -156,13 +202,29 @@ export default {
         return json(await leerEstado(env), h);
       }
 
+      // ---- ADS-B híbrido filtrado (con caché corta para no saturar las fuentes) --
+      if (url.pathname === "/api/adsb" && req.method === "GET") {
+        if (env.READ_TOKEN && url.searchParams.get("token") !== env.READ_TOKEN && !tokenValido(req, env.READ_TOKEN)) {
+          return json({ error: "no autorizado" }, h, 401);
+        }
+        const cache = typeof caches !== "undefined" ? caches.default : null;
+        const clave = new Request("https://cache.interno/api/adsb");
+        if (cache) {
+          const guardado = await cache.match(clave);
+          if (guardado) return new Response(guardado.body, { headers: h });
+        }
+        const datos = await consultarADSB(env);
+        if (cache) ctx.waitUntil(cache.put(clave, new Response(JSON.stringify(datos), { headers: { "Cache-Control": "max-age=" + (Number(env.ADSB_CACHE_S) || 15) } })));
+        return json(datos, h);
+      }
+
       if (url.pathname === "/api/reiniciar" && req.method === "POST") {
         if (!tokenValido(req, env.INGEST_TOKEN)) return json({ error: "no autorizado" }, h, 401);
         await guardarEstado(env, N.estadoVacio());
         return json({ ok: true }, h);
       }
 
-      if (url.pathname === "/salud") return json({ ok: true, modelo: env.MODELO || "claude-haiku-5-5", kv: !!env.RASTREO, claude: !!env.ANTHROPIC_API_KEY }, h);
+      if (url.pathname === "/salud") return json({ ok: true, modelo: env.MODELO || "claude-haiku-5-5", kv: !!env.RASTREO, claude: !!env.ANTHROPIC_API_KEY, adsb: { receptor: !!env.ADSB_RECEPTOR_URL, adsbx: !!env.ADSBX_RAPIDAPI_KEY } }, h);
       return json({ error: "ruta no encontrada" }, h, 404);
     } catch (err) {
       return json({ error: err.message }, h, 500);

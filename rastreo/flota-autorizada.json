@@ -1,0 +1,25 @@
+{
+  "_descripcion": "Lista ÚNICA de aeronaves autorizadas en el Radar. Solo se dibujan detecciones ADS-B cuyo ICAO24 (hex) esté aquí. Los campos 'unidad' y 'callsign' reemplazan cualquier 'N/A' o 'No aplica' que llegue de la fuente. Para editar: cambia los valores y ejecuta python3 rastreo/construir.py.",
+  "aeronaves": [
+    { "hex": "0ACA53", "matricula": "EJC 1106", "serie": "AC90", "modelo": "TC-690C", "unidad": null, "callsign": null },
+    { "hex": "0ACA88", "matricula": "EJC 1108", "serie": "AC90", "modelo": "TC-690D", "unidad": null, "callsign": null },
+    { "hex": "0AC9C6", "matricula": "EJC 1101", "serie": "B350", "modelo": "B350", "unidad": null, "callsign": null },
+    { "hex": "0AC9FC", "matricula": "EJC 1116", "serie": "BE9L", "modelo": "C-90", "unidad": null, "callsign": null },
+    { "hex": "0ACA87", "matricula": "EJC 1117", "serie": "BE20", "modelo": "B-200", "unidad": null, "callsign": null },
+    { "hex": "0AC40A", "matricula": "EJC 1118", "serie": "BE20", "modelo": "B-200", "unidad": null, "callsign": null },
+    { "hex": "0AC0F1", "matricula": "EJC 1124", "serie": "BE20", "modelo": "B-200", "unidad": null, "callsign": null },
+    { "hex": "0ACA4E", "matricula": "EJC 1120", "serie": "B350", "modelo": "B-350", "unidad": null, "callsign": null },
+    { "hex": "0ACA4B", "matricula": "EJC 1125", "serie": "B350", "modelo": "B-350", "unidad": null, "callsign": null },
+    { "hex": "0AC10B", "matricula": "EJC 1126", "serie": "B350", "modelo": "B-350", "unidad": null, "callsign": null },
+    { "hex": "0ACA48", "matricula": "EJC 1132", "serie": "C208B", "modelo": "C208B", "unidad": null, "callsign": null },
+    { "hex": "0ACA47", "matricula": "EJC 1133", "serie": "C208B", "modelo": "C208B", "unidad": null, "callsign": null },
+    { "hex": "0AC74F", "matricula": "EJC 1134", "serie": "C208B", "modelo": "C208B", "unidad": null, "callsign": null },
+    { "hex": "0AC74E", "matricula": "EJC 1135", "serie": "C208B", "modelo": "C208B", "unidad": null, "callsign": null },
+    { "hex": "0AC74D", "matricula": "EJC 1136", "serie": "C208B", "modelo": "C208B", "unidad": null, "callsign": null },
+    { "hex": "0AC74C", "matricula": "EJC 1138", "serie": "C208B EX", "modelo": "C208B EX", "unidad": null, "callsign": null },
+    { "hex": "0AC343", "matricula": "EJC 1139", "serie": "C208B EX", "modelo": "C208B EX", "unidad": null, "callsign": null },
+    { "hex": "0AC385", "matricula": "EJC 1140", "serie": "C208B EX", "modelo": "C208B EX", "unidad": null, "callsign": null },
+    { "hex": "0AC74A", "matricula": "EJC 1146", "serie": "AN-32A", "modelo": "AN-32A", "unidad": null, "callsign": null },
+    { "hex": "0AC749", "matricula": "EJC 1147", "serie": "AN-32B", "modelo": "AN-32B", "unidad": null, "callsign": null }
+  ]
+}

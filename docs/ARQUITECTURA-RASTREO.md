@@ -217,3 +217,51 @@ Opciones, de la más recomendada a la menos:
 - Mostrar el **indicativo de radio** (Halcón 21, etc.) cuando se conozca su equivalencia con cada matrícula.
 - Guardar el **historial de trayectorias** por día (KV con TTL o D1) para revisar vuelos pasados.
 - **Superponer posiciones ADS-B reales** cuando exista una fuente que permita consultas desde el servidor (receptor propio, por ejemplo).
+
+---
+
+## 11. ADS-B en vivo híbrido: filtro estricto y reemplazo de "N/A"
+
+### 11.1 Por qué no Flightradar24 como motor
+- FR24 puede **bloquear por completo** las aeronaves militares y gubernamentales. Otras restringidas aparecen anonimizadas por tipo, sin datos identificativos. En ambos casos el ICAO24 no llega al público y no hay nada que emparejar.
+- Su flujo de datos para sistemas propios exige un **acuerdo de licencia**. Su mapa incrustado es una página ajena en un marco: el navegador no permite leer ni cambiar sus etiquetas.
+- adsb.lol, airplanes.live, adsb.fi y ADS-B Exchange **no filtran** aeronaves militares, y entregan el ICAO24 en bruto. Esas son las fuentes del motor híbrido.
+
+### 11.2 Flujo
+```
+Fuentes ADS-B (en orden)            Worker /api/adsb                      App (Radar)
+ 1 receptor propio (aircraft.json) ┐                                    ┌ doble validación por ICAO24
+ 2 ADS-B Exchange · RapidAPI       ├→ filtrarADSB(): ICAO24 ∈ lista? ───┤ ADS-B manda sobre la estimación
+ 3 adsb.lol / airplanes.live /     │   sí → reemplaza N/A con base     │ ficha con "Datos internos aplicados"
+   adsb.fi                         ┘   no → se descarta (y se cuenta)   └ amarillo = vivo · punteado = estimado
+```
+
+### 11.3 Reglas
+- **Lista única:** `rastreo/flota-autorizada.json` (20 ICAO24). Al ejecutar `python3 rastreo/construir.py` llega al núcleo, al Worker y a la app.
+- **Coincidencia exacta:** solo cuentan 6 dígitos hexadecimales que coinciden exactamente con uno de la lista. Se rechazan las direcciones no ICAO (TIS-B con prefijo `~`), los códigos parecidos y los duplicados.
+- **Doble filtro:** el Worker filtra, y el navegador vuelve a validar cada ICAO24 antes de dibujar.
+- **Valores considerados nulos:** `N/A`, `NA`, `No aplica`, `No disponible`, `Unknown`, `Desconocido`, `BLOCKED`, `Bloqueado`, `Restricted`, `Private`, `None`, `null`, vacío, `--`, `??`, `000000`.
+- **Datos internos:**
+  - *Matrícula:* siempre se muestra la de la base interna.
+  - *Tipo, indicativo y operador/unidad:* se reemplazan solo cuando la fuente trae un valor nulo.
+  - *Registro de cambios:* cada reemplazo queda en `reemplazados[]` y la ficha lo muestra (ej. `Indicativo: N/A → EJC1120`).
+- **Prioridad de posición:** un dato ADS-B de menos de 120 s manda sobre la posición estimada por mensajes. Entre consultas se extrapola con rumbo y velocidad durante 60 s, para que el movimiento sea continuo.
+- **Formatos aceptados:**
+  - ADS-B v2 (`hex, r, t, flight, alt_baro, gs, track…`).
+  - Vectores de OpenSky.
+  - Objetos con `icao24/reg/type/callsign/altitude/ground_speed…`. Sirve para conectar un flujo con licencia sin reescribir el filtro.
+
+### 11.4 Configuración del Worker
+| Variable | Uso |
+|---|---|
+| `ADSB_FUENTES` | Orden de fuentes. Por defecto `receptor,adsbx,adsblol,airplaneslive,adsbfi` |
+| `ADSB_RECEPTOR_URL` | `aircraft.json` de un receptor propio (tar1090/readsb). Es la opción más confiable |
+| `ADSBX_RAPIDAPI_KEY` | ADS-B Exchange por RapidAPI. **De pago**; hace una consulta por ICAO24 cada vez que vence la caché |
+| `ADSB_CACHE_S` | Segundos de caché de `/api/adsb`. Por defecto 15 |
+
+> Prueba real del 1-dic-2026 desde Cloudflare: adsb.lol respondió 429, airplanes.live y adsb.fi 403, y OpenSky no aceptó la conexión (522). Sin receptor propio ni ADS-B Exchange de pago, `/api/adsb` probablemente vendrá vacío. El mapa sigue funcionando con la posición estimada por mensajes.
+
+### 11.5 Unidad e indicativo
+En `rastreo/flota-autorizada.json`, llena `unidad` (escuadrón o unidad) y `callsign` (indicativo de radio) para cada aeronave. Luego ejecuta `python3 rastreo/construir.py`. Con esos datos:
+- La ficha muestra la unidad y el indicativo reales.
+- Claude puede reconocer los indicativos de radio en los mensajes del grupo.
