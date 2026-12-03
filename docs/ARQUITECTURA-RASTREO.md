@@ -42,7 +42,7 @@ flowchart LR
 ### Por qué estas piezas
 - **Cloudflare Workers + KV:** ya existe la cuenta, no hay servidor que mantener y el plan gratuito alcanza de sobra para el volumen de un grupo operativo. La clave de Claude queda como secreto del Worker y **nunca llega al teléfono**.
 - **Claude con `tool_choice` forzado:** el modelo solo puede responder llamando a la herramienta `registrar_eventos` con el esquema definido. No hay texto libre que analizar y los valores fuera de lista se descartan en las reglas.
-- **Núcleo compartido:** el mismo código aplica las reglas en el Worker y en la demo del teléfono. Lo que se prueba en la demo es lo que corre en producción.
+- **Núcleo compartido:** el mismo código aplica las reglas en el Worker y en el teléfono (modo *Este teléfono*, cuando aún no hay servidor). Las reglas son idénticas en los dos.
 
 ---
 

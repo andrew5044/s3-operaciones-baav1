@@ -4,7 +4,7 @@
    - Posición ESTIMADA de cada vuelo: interpolación por tiempo transcurrido
      entre el último punto conocido y el destino (ETA reportada o velocidad
      crucero del tipo de aeronave), con el departamento que sobrevuela
-   - Fuente "Servidor": Worker (Telegram → Claude → KV) · Fuente "Demo": local
+   - Fuente "Servidor": Worker (Telegram → Claude → KV) · Fuente "Este teléfono": mensajes pegados
    - ADS-B EN VIVO híbrido (servidor /api/adsb): FILTRO ESTRICTO por los ICAO24
      de rastreo/flota-autorizada.json y reemplazo de "N/A" / "No aplica" con la
      base interna (matrícula, serie, unidad, indicativo). Si hay señal ADS-B,
@@ -16,7 +16,8 @@
 
   var N = window.RastreoNucleo;
   var LS_CFG = "BAAV1_RASTREO_CFG_V1";
-  var LS_DEMO = "BAAV1_RASTREO_DEMO_V1";
+  var LS_LOCAL = "BAAV1_RASTREO_LOCAL_V2";
+  try { localStorage.removeItem("BAAV1_RASTREO_DEMO_V1"); } catch (e) {}   // datos de la antigua demo: se descartan
   var LS_CACHE = "BAAV1_RASTREO_CACHE_V1";
   var LEAFLET_JS = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
   var LEAFLET_CSS = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
@@ -28,9 +29,9 @@
   // ---------------------------------------------------------------
   // Estado
   // ---------------------------------------------------------------
-  var cfg = leer(LS_CFG, null) || { fuente: "demo", url: "", tokenLectura: "", tokenIngesta: "", intervalo: 20 };
-  var estado = cfg.fuente === "demo" ? (leer(LS_DEMO, null) || N.estadoVacio()) : (leer(LS_CACHE, null) || N.estadoVacio());
-  var reloj = { base: Date.now(), baseSim: Date.now(), vel: 1 };   // reloj de simulación (solo demo)
+  var cfg = leer(LS_CFG, null) || { fuente: "local", url: "", tokenLectura: "", tokenIngesta: "", intervalo: 20 };
+  if (cfg.fuente !== "servidor") cfg.fuente = "local";
+  var estado = cfg.fuente === "local" ? (leer(LS_LOCAL, null) || N.estadoVacio()) : (leer(LS_CACHE, null) || N.estadoVacio());
   var mapa = null, capaDeptos = null, capaAeros = null, capaVuelos = null, deptos = null;
   var iniciado = false, visible = false, timerRender = null, timerSondeo = null;
   var panel = "aeronaves", seleccion = null, ultimoSondeo = 0, errorServidor = "";
@@ -44,7 +45,7 @@
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function aviso(msg, tipo) { if (typeof window.notificar === "function") window.notificar(msg, tipo); }
-  function ahora() { return cfg.fuente === "demo" ? reloj.baseSim + (Date.now() - reloj.base) * reloj.vel : Date.now(); }
+  function ahora() { return Date.now(); }
   function hhmm(ms) { var d = new Date(ms - 5 * 3600000); return ("0" + d.getUTCHours()).slice(-2) + ":" + ("0" + d.getUTCMinutes()).slice(-2); }
   function nombreAero(c) { return c && N.AERODROMOS[c] ? N.AERODROMOS[c].nombre : (c || "—"); }
   function minutosTxt(m) { m = Math.round(m); if (Math.abs(m) < 60) return m + " min"; return Math.floor(m / 60) + " h " + Math.abs(m % 60) + " min"; }
@@ -579,11 +580,11 @@
   function pintarCabecera(lista) {
     var f = $("rtFuente"), r = $("rtReloj");
     if (f) {
-      if (cfg.fuente === "demo") { f.className = "pill pill-purple"; f.textContent = "DEMO LOCAL"; }
+      if (cfg.fuente === "local") { f.className = "pill pill-blue"; f.textContent = "ESTE TELÉFONO"; }
       else if (errorServidor) { f.className = "pill pill-red"; f.textContent = "SIN CONEXIÓN"; }
       else { f.className = "pill pill-green"; f.textContent = ultimoSondeo ? "EN VIVO " + hhmm(ultimoSondeo) : "CONECTANDO"; }
     }
-    if (r) { r.className = "pill " + (reloj.vel > 1 && cfg.fuente === "demo" ? "pill-amber" : "pill-gray"); r.textContent = "🕒 " + hhmm(ahora()) + (reloj.vel > 1 && cfg.fuente === "demo" ? " ×" + reloj.vel : ""); }
+    if (r) { r.className = "pill pill-gray"; r.textContent = "🕒 " + hhmm(ahora()); }
     var c = { vuelo: 0, tierra: 0, atraso: 0, vivo: 0, est: 0 };
     lista.forEach(function (s) {
       if (s.vivo) { c.vivo++; if (s.clase === "adsb") c.vuelo++; else c.tierra++; return; }
@@ -648,7 +649,7 @@
       var conDatos = lista.filter(function (s) { return s.clase !== "sin"; }).sort(function (x, y) { return orden[x.clase] - orden[y.clase]; });
       var sinDatos = lista.filter(function (s) { return s.clase === "sin"; });
       cont.innerHTML = (conDatos.length ? conDatos.map(tarjeta).join("") :
-          '<div class="vacio">Aún no hay reportes. ' + (cfg.fuente === "demo" ? 'Ve a <b>💬 Mensajes</b> y carga el escenario de ejemplo.' : 'Esperando mensajes del grupo…') + '</div>') +
+          '<div class="vacio">Aún no hay reportes de vuelo. ' + (cfg.fuente === "local" ? 'Pega en <b>💬 Mensajes</b> los reportes del grupo (despegues, posiciones, aterrizajes).' : 'Esperando mensajes del grupo…') + '</div>') +
         (sinDatos.length ? '<details style="margin-top:6px;"><summary style="cursor:pointer;font-size:11px;font-weight:800;color:var(--muted);">Sin reportes hoy (' + sinDatos.length + ')</summary><div style="font-size:11.5px;color:var(--faint);margin-top:6px;line-height:1.7;">' +
           sinDatos.map(function (s) { return esc(s.a.matricula) + " · " + esc(s.a.modelo); }).join("<br>") + '</div></details>' : "");
       cont.onclick = function (e) {
@@ -669,72 +670,34 @@
     }
   }
 
-  // ----- Mensajes: pegar texto del grupo (WhatsApp) o simular -----
-  function ejemplos() {
-    var t = ahora();
-    function h(min) { return hhmm(t + min * 60000).replace(":", ""); }
-    return [
-      { n: "Despegue con ETA", txt: "EJC 1120 despegó de Bogotá " + h(-25) + " con destino Tres Esquinas, ETA " + h(50) + ", 6 pax" },
-      { n: "Despegue sin ETA", txt: "La 1146 decoló de Apiay " + h(-12) + " hacia Larandia con 30 pax" },
-      { n: "Reporte de posición", txt: "1138 sobre Florencia estimando Tres Esquinas " + h(15) },
-      { n: "ETA vencida", txt: "EJC 1125 despegó SKBO " + h(-75) + " destino SKCL ETA " + h(-20) },
-      { n: "Aterrizaje", txt: "La 1133 en tierra Larandia " + h(-5) + " sin novedad" },
-      { n: "Mensaje doble", txt: "Buenos días. La 1147 despegó CATAM " + h(-15) + " con destino Tolemaida.\nLa 1116 aterrizó en Neiva " + h(-3) + "." }
-    ];
-  }
-
+  // ----- Mensajes: pegar los reportes reales del grupo -----
   function pintarMensajes(cont) {
-    var demo = cfg.fuente === "demo";
-    var ej = ejemplos();
+    var local = cfg.fuente === "local";
     cont.innerHTML =
-      '<div class="aviso' + (demo ? " warn" : "") + '">' + (demo
-        ? '🧪 <b>Modo demo:</b> los mensajes se interpretan en este teléfono con reglas simples. Con el servidor activo los interpreta <b>Claude</b>, que entiende redacción libre.'
+      '<div class="aviso">' + (local
+        ? '📱 Los mensajes que pegues se interpretan <b>en este teléfono</b> y ubican la aeronave en el mapa. Con el servidor activo los interpreta <b>Claude</b> y llegan solos desde Telegram.'
         : '💬 Los mensajes de <b>Telegram</b> llegan solos. Aquí puedes pegar mensajes de <b>WhatsApp</b> para que Claude los interprete.') + '</div>' +
       '<div class="field" style="margin-bottom:8px;"><label class="lbl" for="rtTexto"><span>Mensaje del grupo</span></label>' +
         '<textarea id="rtTexto" class="textarea-msg" rows="4" placeholder="Ej: EJC 1120 despegó de Bogotá 0812 destino Tres Esquinas ETA 0935"></textarea></div>' +
       '<button class="btn btn-info" id="rtProcesar">⚙️ Interpretar y ubicar en el mapa</button>' +
-      '<div class="lbl" style="margin:12px 0 4px;"><span>Mensajes de ejemplo (horas relativas a ahora)</span></div>' +
-      '<div class="rt-chips">' + ej.map(function (e, i) { return '<button class="rt-chip" data-i="' + i + '">' + esc(e.n) + '</button>'; }).join("") + '</div>' +
-      (demo ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">' +
-        '<button class="btn-outline btn-ghost-ok" id="rtEscenario">▶️ Cargar escenario completo</button>' +
-        '<button class="btn-outline" id="rtVel">⏩ Velocidad ×' + reloj.vel + '</button>' +
-        '<button class="btn-outline btn-ghost-danger" id="rtReiniciar">↺ Reiniciar demo</button></div>' : "") +
-      '<div class="lbl" style="margin:12px 0 4px;"><span>Últimos eventos interpretados</span></div>' +
+      '<div class="lbl" style="margin:14px 0 4px;"><span>Últimos eventos interpretados</span>' +
+        (local && estado.eventos.length ? '<button class="btn-outline btn-ghost-danger" id="rtBorrarTodo" style="min-height:30px;padding:3px 9px;font-size:10.5px;">Borrar todo</button>' : '') + '</div>' +
       '<div id="rtEventos">' + (estado.eventos.length ? estado.eventos.slice(0, 25).map(function (e) {
         return '<div class="rt-ev"><b>' + esc(e.matricula || "¿?") + '</b> · ' + esc(e.tipo) + (e.origen || e.destino ? ' · ' + esc(e.origen || "") + (e.destino ? " ➔ " + esc(e.destino) : "") : "") +
           (e.aplicado ? '' : ' <span class="pill pill-amber">' + esc(e.motivo || "no aplicado") + '</span>') +
-          '<div class="q">' + esc(e.t.slice(11, 16)) + ' · ' + esc(e.fuente) + (e.confianza !== null && e.confianza !== undefined ? ' · confianza ' + Math.round(e.confianza * 100) + '%' : '') + ' · “' + esc(e.texto) + '”</div></div>';
+          '<div class="q">' + esc(e.t.slice(11, 16)) + ' · ' + esc(e.fuente === "demo" ? "este teléfono" : e.fuente) + (e.confianza !== null && e.confianza !== undefined ? ' · confianza ' + Math.round(e.confianza * 100) + '%' : '') + ' · “' + esc(e.texto) + '”</div></div>';
       }).join("") : '<div class="vacio">Sin eventos todavía.</div>') + '</div>';
 
     $("rtProcesar").onclick = function () {
       var txt = $("rtTexto").value.trim();
       if (!txt) { aviso("Escribe o pega un mensaje del grupo", "warn"); return; }
-      procesarTexto(txt).then(function () { $("rtTexto").value = ""; });
+      procesarTexto(txt).then(function () { $("rtTexto").value = ""; pintarPanel(); });
     };
-    cont.querySelector(".rt-chips").onclick = function (e) {
-      var b = e.target.closest(".rt-chip");
-      if (b) $("rtTexto").value = ej[parseInt(b.getAttribute("data-i"), 10)].txt;
+    if ($("rtBorrarTodo")) $("rtBorrarTodo").onclick = function () {
+      if (!confirm("¿Borrar todos los vuelos y eventos guardados en este teléfono? No se puede deshacer.")) return;
+      estado = N.estadoVacio(); guardar(LS_LOCAL, estado); seleccion = null; render(); pintarFicha(); pintarPanel();
+      aviso("Vuelos borrados de este teléfono", "warn");
     };
-    if (demo) {
-      $("rtEscenario").onclick = function () {
-        var cadena = Promise.resolve();
-        ejemplos().forEach(function (e) { cadena = cadena.then(function () { return procesarTexto(e.txt, true); }); });
-        cadena.then(function () { aviso("Escenario de ejemplo cargado", "ok"); panel = "aeronaves"; marcarTab(); pintarPanel(); $("rtCajon").className = "rt-cajon"; });
-      };
-      $("rtVel").onclick = function () {
-        var t = ahora();
-        reloj.vel = reloj.vel === 1 ? 10 : (reloj.vel === 10 ? 60 : 1);
-        reloj.base = Date.now(); reloj.baseSim = t;
-        this.textContent = "⏩ Velocidad ×" + reloj.vel;
-        aviso(reloj.vel === 1 ? "Tiempo real" : "Simulación acelerada ×" + reloj.vel, "info");
-        render();
-      };
-      $("rtReiniciar").onclick = function () {
-        if (!confirm("¿Borrar todos los vuelos de la demo?")) return;
-        estado = N.estadoVacio(); reloj = { base: Date.now(), baseSim: Date.now(), vel: 1 };
-        guardar(LS_DEMO, estado); render(); pintarPanel();
-      };
-    }
   }
 
   function marcarTab() {
@@ -743,10 +706,10 @@
   }
 
   function procesarTexto(txt, silencioso) {
-    if (cfg.fuente === "demo") {
+    if (cfg.fuente === "local") {
       var salida = N.interpretarLocal(txt);
-      var r = N.aplicarEventos(estado, salida, { refMs: ahora(), texto: txt, fuente: "demo" });
-      estado = r.estado; guardar(LS_DEMO, estado);
+      var r = N.aplicarEventos(estado, salida, { refMs: ahora(), texto: txt, fuente: "este teléfono" });
+      estado = r.estado; guardar(LS_LOCAL, estado);
       if (!silencioso) resumen(r.aplicados, salida);
       render(); pintarPanel();
       return Promise.resolve();
@@ -771,39 +734,13 @@
     if (salida.ambiguedades && salida.ambiguedades.length) aviso("Dudas: " + salida.ambiguedades.join(" · "), "warn");
   }
 
-  // ----- ADS-B en vivo: estado del filtro, simulador y visor comunitario -----
-  function trafico(n, lat, lon) {   // tráfico ajeno aleatorio para la simulación
-    var out = [], pref = ["AVA", "LAN", "ARE", "CMP", "SKU", "RPB", "AAL", "N"], tipos = ["A320", "B738", "A319", "AT76", "C172", "B788"];
-    for (var i = 0; i < n; i++) {
-      var h = (Math.floor(Math.random() * 0xffffff)).toString(16);
-      while (h.length < 6) h = "0" + h;
-      if (N.esHexAutorizado(h)) continue;
-      out.push({ hex: h, flight: pref[i % pref.length] + (100 + Math.floor(Math.random() * 8900)), r: "HK-" + (4000 + i), t: tipos[i % tipos.length],
-        lat: lat + (Math.random() - .5) * 6, lon: lon + (Math.random() - .5) * 6, alt_baro: 3000 + Math.floor(Math.random() * 35000), gs: 120 + Math.random() * 350, track: Math.random() * 360, seen: Math.random() * 5 });
-    }
-    return out;
-  }
-  function simularTraficoMixto() {
-    // 30 aeronaves ajenas + 3 de la flota con metadatos censurados ("N/A", "No aplica", "BLOCKED", vacíos)
-    var crudos = trafico(30, 4.6, -74.1).concat([
-      { hex: "0aca4e", flight: "N/A", r: "N/A", t: "No aplica", ownOp: "BLOCKED", lat: 3.95, lon: -74.25, alt_baro: 17500, gs: 238, track: 192, baro_rate: -64, squawk: "4521", seen: 1 },
-      { hex: "0ac74a", flight: "", r: "", t: "", lat: 1.62, lon: -75.55, alt_baro: 9800, gs: 205, track: 145, squawk: "2000", seen: 2, mlat: ["lat", "lon"] },
-      { hex: "0ac9fc", flight: "N/A", r: "n/a", t: "N/A", lat: 4.70, lon: -74.15, alt_baro: "ground", gs: 0, track: 130, seen: 3 },
-      { hex: "~0aca53", flight: "TISB", lat: 4.6, lon: -74.2, alt_baro: 9000 },        // dirección no ICAO: se rechaza
-      { hex: "0aca54", flight: "N/A", r: "N/A", lat: 4.4, lon: -74.0, alt_baro: 9000 }   // un dígito distinto: se rechaza
-    ]);
-    var r = N.filtrarADSB(crudos, "simulación");
-    adsb = { aeronaves: r.aeronaves, descartadas: r.descartadas, fuente: "simulación (" + crudos.length + " detecciones)", consultado: Date.now(), error: "", fallos: [] };
-    aviso("Simulación: " + crudos.length + " detecciones → " + r.aeronaves.length + " de la flota, " + r.descartadas + " ajenas descartadas", "ok");
-    render(); pintarPanel();
-  }
-
+  // ----- ADS-B en vivo: estado del filtro y visor comunitario -----
   function pintarADSB(cont) {
     var hex = N.HEX_AUTORIZADOS.map(function (h) { return h.toUpperCase(); });
     var edad = adsb.consultado ? Math.round((Date.now() - adsb.consultado) / 1000) : null;
     var estadoFuente = cfg.fuente === "servidor"
       ? (adsb.error ? '<span class="pill pill-red">Sin datos: ' + esc(adsb.error) + '</span>' : adsb.fuente ? '<span class="pill pill-green">Fuente: ' + esc(adsb.fuente) + ' · hace ' + edad + ' s</span>' : '<span class="pill pill-amber">Consultando…</span>')
-      : (adsb.fuente ? '<span class="pill pill-amber">' + esc(adsb.fuente) + '</span>' : '<span class="pill pill-gray">Modo demo: usa la simulación</span>');
+      : '<span class="pill pill-gray">ADS-B en vivo requiere el servidor (⚙️)</span>';
     cont.innerHTML =
       '<div class="aviso">🔒 <b>Filtro estricto:</b> solo se dibujan detecciones cuyo ICAO24 coincide <b>exactamente</b> con uno de los ' + hex.length + ' códigos autorizados. ' +
         'Si la fuente trae <b>"N/A"</b>, <b>"No aplica"</b>, <b>"BLOCKED"</b> o vacío, se reemplaza con la base interna (matrícula, serie, unidad e indicativo).</div>' +
@@ -815,15 +752,13 @@
           '<div class="q">ICAO24 ' + esc(x.hex) + (x.reemplazados.length ? ' · reemplazados: ' + esc(x.reemplazados.map(function (r) { return r.campo; }).join(", ")) : ' · sin campos censurados') + '</div></div>';
       }).join("") : '<div class="vacio">Ninguna aeronave de la flota con señal ADS-B en este momento.</div>') +
       '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;">' +
-        '<button class="btn-outline btn-ghost-warn" id="rtSimADSB">🧪 Simular tráfico mixto</button>' +
-        (adsb.consultado && cfg.fuente === "demo" ? '<button class="btn-outline btn-ghost-danger" id="rtLimpiarADSB">✕ Quitar simulación</button>' : '') +
+
         '<button class="btn-outline" id="rtVisor">🌐 Visor comunitario</button>' +
       '</div>' +
       '<div id="rtVisorCont"></div>' +
       '<details style="margin-top:10px;"><summary class="hint" style="cursor:pointer;">Códigos autorizados (' + hex.length + ')</summary><div class="hint" style="margin-top:6px;line-height:1.7;">' +
         N.FLOTA.filter(function (a) { return a.hex; }).map(function (a) { return esc(a.hex) + " → " + esc(a.matricula) + " · " + esc(a.serie) + (a.unidad ? " · " + esc(a.unidad) : "") + (a.callsign ? " · " + esc(a.callsign) : ""); }).join("<br>") + '</div></details>';
-    $("rtSimADSB").onclick = simularTraficoMixto;
-    if ($("rtLimpiarADSB")) $("rtLimpiarADSB").onclick = function () { adsb = { aeronaves: [], descartadas: 0, fuente: null, consultado: 0, error: "", fallos: [] }; render(); pintarPanel(); };
+
     $("rtVisor").onclick = function () {
       var url = "https://globe.adsb.lol/?icaoFilter=" + N.HEX_AUTORIZADOS.join(",") + "&lat=4.5&lon=-74&zoom=6" + (window.innerWidth < 900 ? "&hideSidebar&hideButtons" : "");
       $("rtVisorCont").innerHTML = '<div class="hint" style="margin:8px 0 4px;">Visor de adsb.lol, también filtrado por los ICAO24. No permite reemplazar sus etiquetas: para eso está tu mapa.</div>' +
@@ -835,7 +770,7 @@
   function pintarAjustes(cont) {
     cont.innerHTML =
       '<div class="field" style="margin-bottom:10px;"><span class="lbl"><span>Fuente de datos</span></span>' +
-        '<div class="seg" id="rtSegFuente"><button type="button" data-f="demo" class="' + (cfg.fuente === "demo" ? "on" : "") + '">🧪 Demo local</button>' +
+        '<div class="seg" id="rtSegFuente"><button type="button" data-f="local" class="' + (cfg.fuente === "local" ? "on" : "") + '">📱 Este teléfono</button>' +
         '<button type="button" data-f="servidor" class="' + (cfg.fuente === "servidor" ? "on" : "") + '">☁️ Servidor (Claude)</button></div></div>' +
       '<div class="field" style="margin-bottom:10px;"><label class="lbl" for="rtUrl"><span>URL del servidor (Worker)</span></label><input id="rtUrl" class="inp" type="url" placeholder="https://rastreo-s3-baav1.SU-USUARIO.workers.dev" value="' + esc(cfg.url) + '"></div>' +
       '<div class="field" style="margin-bottom:10px;"><label class="lbl" for="rtTokL"><span>Clave de lectura (READ_TOKEN)</span></label><input id="rtTokL" class="inp" type="password" autocomplete="off" value="' + esc(cfg.tokenLectura) + '"></div>' +
@@ -855,8 +790,8 @@
       var cambioFuente = fuenteSel !== cfg.fuente;
       cfg = { fuente: fuenteSel, url: url, tokenLectura: $("rtTokL").value.trim(), tokenIngesta: $("rtTokI").value.trim(), intervalo: Number($("rtInt").value) || 20 };
       guardar(LS_CFG, cfg);
-      if (cambioFuente) estado = cfg.fuente === "demo" ? (leer(LS_DEMO, null) || N.estadoVacio()) : (leer(LS_CACHE, null) || N.estadoVacio());
-      if (cfg.fuente === "demo") { detenerSondeo(); aviso("Modo demo activado", "ok"); render(); return; }
+      if (cambioFuente) estado = cfg.fuente === "local" ? (leer(LS_LOCAL, null) || N.estadoVacio()) : (leer(LS_CACHE, null) || N.estadoVacio());
+      if (cfg.fuente === "local") { detenerSondeo(); adsb = { aeronaves: [], descartadas: 0, fuente: null, consultado: 0, error: "", fallos: [] }; aviso("Usando solo los mensajes que pegues en este teléfono", "ok"); render(); return; }
       fetch(url.replace(/\/+$/, "") + "/salud").then(function (r) { return r.json(); }).then(function (j) {
         aviso(j.ok ? "Servidor conectado · Claude " + (j.claude ? "configurado" : "SIN clave") + " · almacenamiento " + (j.kv ? "OK" : "SIN KV") : "El servidor respondió con error", j.ok && j.claude && j.kv ? "ok" : "warn");
       }).catch(function () { aviso("No se pudo conectar con el servidor", "err"); });
