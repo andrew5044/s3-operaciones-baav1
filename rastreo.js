@@ -637,17 +637,17 @@
       setTimeout(function () { if (mapa) mapa.invalidateSize(); }, 60);
     };
     $("rtBtnFR24").onclick = function () {
-      var actual = cfg.fr24Token || "";
+      var actual = tokenFR24();
       var msg = actual
         ? "Flightradar24 " + (fr24.error ? "con error: " + fr24.error : fr24.datos ? "conectado · flota " + fr24.datos.aeronaves.length + " · sin identificar " + fr24.datos.militares.length : "conectado") +
-          ".\n\nPega un token nuevo para cambiarlo, o borra el texto y acepta para desconectar."
+          ".\n\nPega un token nuevo para usarlo en este dispositivo, o borra el texto y acepta para volver al token de la app."
         : "Pega el token de la API de Flightradar24 (fr24api.flightradar24.com → API keys).\nSe guarda solo en este dispositivo.";
       var t = window.prompt(msg, actual ? "••••••••" : "");
       if (t === null || t === "••••••••") return;
       t = t.replace(/^Bearer\s+/i, "").trim();
       cfg = Object.assign({}, cfg, { fr24Token: t }); guardar(LS_CFG, cfg);
       fr24 = { ms: 0, datos: null, error: "" }; pintarBotonFR24();
-      if (!t) { aviso("Flightradar24 desconectado en este dispositivo", "warn"); sondearADSB(); return; }
+      if (!t && !FR24_TOKEN_APP) { aviso("Flightradar24 desconectado en este dispositivo", "warn"); sondearADSB(); return; }
       aviso("Probando Flightradar24…", "ok");
       consultarFR24Nav(true).then(function (d) {
         aviso("✈️ Flightradar24 conectado · flota " + d.aeronaves.length + " · sin identificar " + d.militares.length, "ok"); sondearADSB();
@@ -905,7 +905,7 @@
       '<div class="field" style="margin-bottom:10px;"><label class="lbl" for="rtUrl"><span>URL del servidor (Worker)</span></label><input id="rtUrl" class="inp" type="url" placeholder="https://rastreo-s3-baav1.SU-USUARIO.workers.dev" value="' + esc(cfg.url) + '"></div>' +
       '<div class="field" style="margin-bottom:10px;"><label class="lbl" for="rtTokL"><span>Clave de lectura (READ_TOKEN)</span></label><input id="rtTokL" class="inp" type="password" autocomplete="off" value="' + esc(cfg.tokenLectura) + '"></div>' +
       '<div class="field" style="margin-bottom:10px;"><label class="lbl" for="rtTokI"><span>Clave de envío (INGEST_TOKEN)</span></label><input id="rtTokI" class="inp" type="password" autocomplete="off" value="' + esc(cfg.tokenIngesta) + '"><div class="hint">Las claves se guardan solo en este dispositivo.</div></div>' +
-      '<div class="field" style="margin-bottom:10px;"><label class="lbl" for="rtFr24"><span>Token de Flightradar24 (API)</span></label><input id="rtFr24" class="inp" type="password" autocomplete="off" placeholder="Pega aquí el token de fr24api" value="' + esc(cfg.fr24Token || "") + '"><div class="hint">Se guarda solo en este dispositivo. Con él, el mapa consulta Flightradar24 cada minuto mientras la app está abierta.</div></div>' +
+      '<div class="field" style="margin-bottom:10px;"><label class="lbl" for="rtFr24"><span>Token de Flightradar24 (API)</span></label><input id="rtFr24" class="inp" type="password" autocomplete="off" placeholder="Vacío = token de la app (S3)" value="' + esc(cfg.fr24Token || "") + '"><div class="hint">Se guarda solo en este dispositivo. Con él, el mapa consulta Flightradar24 cada minuto mientras la app está abierta.</div></div>' +
       '<div class="field" style="margin-bottom:10px;"><label class="lbl" for="rtInt"><span>Actualizar cada</span></label><select id="rtInt" class="inp">' +
         [10, 20, 30, 60].map(function (s) { return '<option value="' + s + '"' + (Number(cfg.intervalo) === s ? " selected" : "") + '>' + s + ' segundos</option>'; }).join("") + '</select></div>' +
       '<div style="display:flex;gap:8px;"><button class="btn btn-ok" id="rtGuardar">💾 Guardar y probar</button></div>';
@@ -977,13 +977,18 @@
   // El token vive solo en este dispositivo (Ajustes), nunca en el repositorio.
   var FR24_URL = "https://fr24api.flightradar24.com/api/live/flight-positions/full?bounds=13.5,-4.5,-80,-66.5&aircraft=AN32,AC90,AC95,B350,BE20,BE9L,C208,C212";
   var FR24_CADA_MS = 60000;
+  // Token "S3" de la cuenta FR24 de la unidad, incluido a petición del dueño (4-dic-2026) para que funcione
+  // en todos los dispositivos sin configurarlo. Es visible para cualquiera: si se abusa, revocarlo en
+  // fr24api.flightradar24.com y cambiarlo aquí. El botón FR24 permite usar otro token por dispositivo.
+  var FR24_TOKEN_APP = "01a23f26-abfc-736a-990d-bdd4e8567b2b|ZMIwHERt26upBqnEdNYYRjJlvC8endXWqJ41bzEd3362ff92";
+  function tokenFR24() { return cfg.fr24Token || FR24_TOKEN_APP; }
   var fr24 = { ms: 0, datos: null, error: "" };
   function limpioFR(v) { return N.esValorNulo(v) ? null : String(v).trim(); }
   function consultarFR24Nav(forzar) {
-    if (!cfg.fr24Token) return Promise.resolve(null);
+    if (!tokenFR24()) return Promise.resolve(null);
     if (!forzar && Date.now() - fr24.ms < FR24_CADA_MS) return Promise.resolve(fr24.datos);
     fr24.ms = Date.now();
-    return fetch(FR24_URL, { headers: { Authorization: "Bearer " + cfg.fr24Token, "Accept-Version": "v1", Accept: "application/json" }, cache: "no-store" }).then(function (r) {
+    return fetch(FR24_URL, { headers: { Authorization: "Bearer " + tokenFR24(), "Accept-Version": "v1", Accept: "application/json" }, cache: "no-store" }).then(function (r) {
       if (r.status === 401 || r.status === 403) throw new Error("Flightradar24 rechazó el token");
       if (r.status === 402 || r.status === 429) throw new Error("Flightradar24: sin créditos o límite de consultas");
       if (!r.ok) throw new Error("Flightradar24 respondió " + r.status);
@@ -1015,7 +1020,7 @@
   }
   function pintarBotonFR24() {
     var b = $("rtBtnFR24"); if (!b) return;
-    var c = !cfg.fr24Token ? ["#5f6b7a", "#fff", "Flightradar24: toca para conectar"] : fr24.error ? ["#e53935", "#fff", "Flightradar24: " + fr24.error] : ["#2e7d32", "#fff", "Flightradar24 conectado"];
+    var c = !tokenFR24() ? ["#5f6b7a", "#fff", "Flightradar24: toca para conectar"] : fr24.error ? ["#e53935", "#fff", "Flightradar24: " + fr24.error] : ["#2e7d32", "#fff", "Flightradar24 conectado"];
     b.style.background = c[0]; b.style.color = c[1]; b.title = c[2];
   }
   function unirFR24(base, d) {
