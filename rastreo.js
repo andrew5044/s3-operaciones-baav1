@@ -595,6 +595,7 @@
         '</div>' +
         '<div class="rt-resultados" id="rtResultados"></div>' +
         '<div class="rt-flotantes">' +
+          '<button id="rtBtnFR24" title="Flightradar24" aria-label="Flightradar24" style="font-size:11px;font-weight:800;letter-spacing:-.3px;">FR24</button>' +
           '<button id="rtBtnCapas" title="Capas del mapa" aria-label="Capas">🗂️</button>' +
           '<button id="rtBtnCentrar" title="Ver toda Colombia" aria-label="Ver Colombia">🇨🇴</button>' +
           '<button id="rtBtnLista" title="Lista, mensajes y ajustes" aria-label="Abrir panel">☰</button>' +
@@ -634,6 +635,23 @@
       var w = $("rtApp"); var f = w.classList.toggle("full");
       this.textContent = f ? "✕" : "⛶";
       setTimeout(function () { if (mapa) mapa.invalidateSize(); }, 60);
+    };
+    $("rtBtnFR24").onclick = function () {
+      var actual = cfg.fr24Token || "";
+      var msg = actual
+        ? "Flightradar24 " + (fr24.error ? "con error: " + fr24.error : fr24.datos ? "conectado · flota " + fr24.datos.aeronaves.length + " · sin identificar " + fr24.datos.militares.length : "conectado") +
+          ".\n\nPega un token nuevo para cambiarlo, o borra el texto y acepta para desconectar."
+        : "Pega el token de la API de Flightradar24 (fr24api.flightradar24.com → API keys).\nSe guarda solo en este dispositivo.";
+      var t = window.prompt(msg, actual ? "••••••••" : "");
+      if (t === null || t === "••••••••") return;
+      t = t.replace(/^Bearer\s+/i, "").trim();
+      cfg = Object.assign({}, cfg, { fr24Token: t }); guardar(LS_CFG, cfg);
+      fr24 = { ms: 0, datos: null, error: "" }; pintarBotonFR24();
+      if (!t) { aviso("Flightradar24 desconectado en este dispositivo", "warn"); sondearADSB(); return; }
+      aviso("Probando Flightradar24…", "ok");
+      consultarFR24Nav(true).then(function (d) {
+        aviso("✈️ Flightradar24 conectado · flota " + d.aeronaves.length + " · sin identificar " + d.militares.length, "ok"); sondearADSB();
+      }).catch(function (e) { aviso(e.message, "err"); }).then(pintarBotonFR24);
     };
     $("rtBtnCapas").onclick = function () { var c = $("rtCapas"); c.className = c.className.indexOf(" on") !== -1 ? "rt-capas" : "rt-capas on"; pintarCapas(); };
 
@@ -995,6 +1013,11 @@
       return fr24.datos;
     }).catch(function (e) { fr24.error = e.message; fr24.datos = null; throw e; });
   }
+  function pintarBotonFR24() {
+    var b = $("rtBtnFR24"); if (!b) return;
+    var c = !cfg.fr24Token ? ["#5f6b7a", "#fff", "Flightradar24: toca para conectar"] : fr24.error ? ["#e53935", "#fff", "Flightradar24: " + fr24.error] : ["#2e7d32", "#fff", "Flightradar24 conectado"];
+    b.style.background = c[0]; b.style.color = c[1]; b.title = c[2];
+  }
   function unirFR24(base, d) {
     if (!d) return base;
     if (!base) base = { aeronaves: [], ultimos: {}, militares: [], descartadas: 0, totalRegion: 0, fuente: "", consultado: d.consultado, error: "", fallos: [], conCuenta: false };
@@ -1056,6 +1079,7 @@
     if (!iniciado) return;
     var lista = situacion();
     pintarCabecera(lista);
+    pintarBotonFR24();
     dibujarMapa(lista);
     if (panel === "aeronaves") pintarPanel();
     if (seleccion) pintarFicha();
