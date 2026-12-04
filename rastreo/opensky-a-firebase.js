@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* =====================================================================
-   adsb.fi + OpenSky Network → filtro estricto de la flota → Firebase
+   Flightradar24 (opcional) + adsb.fi + OpenSky Network → filtro estricto de la flota → Firebase
    Corre en GitHub Actions (.github/workflows/rastreo-adsb.yml) en un ciclo
    de hasta ~5 h 40 min; el horario lo vuelve a lanzar.
    - Consulta adsb.fi por los ICAO24 de la flota (sin censura, todo el país) y los
@@ -11,6 +11,8 @@
      conocida de cada aeronave.
    Variables de entorno (secretos opcionales del repositorio):
      OPENSKY_CLIENT_ID / OPENSKY_CLIENT_SECRET  cuenta gratuita de OpenSky (más consultas)
+     FR24_API_TOKEN    token de PRODUCCIÓN de la API de Flightradar24 (activa esa fuente)
+     FR24_INTERVALO_MIN minutos entre consultas a Flightradar24 (por defecto 5; cada una gasta créditos)
      FIREBASE_URL      por defecto la base de la app
      INTERVALO_S       segundos entre consultas (90 con cuenta; 660 sin cuenta: 400 créditos/día, 3 por consulta)
      DURACION_MIN      minutos que dura el ciclo (por defecto 340)
@@ -68,6 +70,18 @@ async function leerUltimos() {
 const URL_ADSBFI = "https://opendata.adsb.fi/api/v2/hex/" + N.HEX_AUTORIZADOS.join(",");
 // Aeronaves que adsb.fi marca como militares (todo el mundo); se dejan solo las de Colombia
 const URL_ADSBFI_MIL = "https://opendata.adsb.fi/api/v2/mil";
+
+// ---- Flightradar24 API (de pago, opcional) ------------------------------------------
+// Se activa con el secreto del repositorio FR24_API_TOKEN. Consulta las posiciones en vivo
+// de los TIPOS de aeronave de la flota sobre Colombia; cada registro pasa por el mismo
+// filtro estricto (ICAO24 o indicativo de la flota). Los que vienen SIN matrícula y no son
+// de la flota van a la capa "Otros militares". Cada consulta gasta créditos: por defecto
+// se hace cada FR24_INTERVALO_MIN minutos (5).
+const FR24_TOKEN = process.env.FR24_API_TOKEN || "";
+const FR24_INTERVALO_MS = (Number(process.env.FR24_INTERVALO_MIN) || 5) * 60000;
+const FR24_TIPOS = (process.env.FR24_TIPOS || "AN32,AC90,AC95,B350,BE20,BE9L,C208,C212").split(",").map(t => t.trim()).filter(Boolean);
+const URL_FR24 = "https://fr24api.flightradar24.com/api/live/flight-positions/full?bounds=13.5,-4.5,-80,-66.5&aircraft=" + FR24_TIPOS.join(",");
+let fr24Ultima = 0, fr24Estado = null;
 
 // ---- Otros militares / Fuerza Pública (capa aparte de la flota) ----------------------
 // Criterio: marcada como militar por adsb.fi (dbFlags bit 1), o indicativo/matrícula de la
@@ -144,8 +158,41 @@ async function consultarAdsbFiMil() {
   return j.ac || j.aircraft || [];
 }
 
+/** Registro de Flightradar24 → formato que entiende N.filtrarADSB */
+function fr24AFormato(f, ahora) {
+  const ts = f.timestamp ? Date.parse(f.timestamp) : ahora;
+  const enTierra = (f.alt === 0 || f.alt === null) && (Number(f.gspeed) || 0) < 50;
+  return { hex: f.hex, flight: f.callsign, r: f.reg, t: f.type, lat: f.lat, lon: f.lon,
+           alt_baro: enTierra ? "ground" : f.alt, gs: f.gspeed, track: f.track, baro_rate: f.vspeed, squawk: f.squawk,
+           seen: Math.max(0, (ahora - ts) / 1000) };
+}
+
+async function consultarFR24(ahora) {
+  if (!FR24_TOKEN) return { ok: false, inactivo: true };
+  if (ahora - fr24Ultima < FR24_INTERVALO_MS) return { ok: false, omitido: true };
+  fr24Ultima = ahora;
+  const r = await fetch(URL_FR24, { headers: { Authorization: "Bearer " + FR24_TOKEN, "Accept-Version": "v1", Accept: "application/json" } });
+  if (r.status === 401 || r.status === 403) { log("Flightradar24: token rechazado (" + r.status + ")"); return { ok: false, error: "token rechazado" }; }
+  if (r.status === 402 || r.status === 429) { log("Flightradar24: sin créditos o límite (" + r.status + ")"); return { ok: false, error: "sin créditos/límite" }; }
+  if (!r.ok) { log("Flightradar24 respondió", r.status); return { ok: false, error: "HTTP " + r.status }; }
+  const lista = (await r.json()).data || [];
+  const formato = lista.map(f => fr24AFormato(f, ahora));
+  const dentro = formato.filter(x => enColombia(x.lat, x.lon));
+  // Token de pruebas (sandbox): responde vuelos ficticios fuera de la zona pedida
+  const muestra = lista.length > 0 && dentro.length === 0;
+  if (muestra) log("Flightradar24 devolvió datos de MUESTRA fuera de Colombia: el token parece de pruebas (sandbox); se descartan");
+  const { aeronaves } = N.filtrarADSB(dentro, "Flightradar24");
+  // Sin matrícula en FR24 y no es de la flota → posible militar/bloqueada
+  const sinMatricula = dentro.filter(x => !N.esHexAutorizado(x.hex) && !limpio(x.r) && !N.filtrarADSB([x], "Flightradar24").aeronaves.length)
+    .map(x => Object.assign({ dbFlags: 1 }, x)).map(x => militarDe(x, "Flightradar24", ahora)).filter(Boolean)
+    .map(m => Object.assign(m, { motivo: "sin matrícula (Flightradar24)" }));
+  return { ok: true, aeronaves, sinMatricula, total: lista.length, enColombia: dentro.length, muestra };
+}
+
 async function ciclo(ultimos) {
   const ahora = Date.now();
+  const fr = await consultarFR24(ahora).catch(e => { log("Flightradar24 error:", e.message); return { ok: false, error: e.message }; });
+  if (!fr.omitido) fr24Estado = fr.inactivo ? null : { ok: fr.ok, flota: fr.ok ? fr.aeronaves.length : 0, enColombia: fr.enColombia || 0, total: fr.total || 0, muestra: !!fr.muestra, error: fr.error || null, consultadoMs: ahora };
   // Cada fuente por separado: si una falla o llega a su límite, la otra sigue alimentando el radar
   const [os, fi, mil] = await Promise.all([
     consultarOpenSky().catch(e => { log("OpenSky error:", e.message); return { ok: false, esperaExtra: 30000 }; }),
@@ -153,14 +200,14 @@ async function ciclo(ultimos) {
     consultarAdsbFiMil().catch(e => { log("adsb.fi /mil error:", e.message); return []; })
   ]);
   // Otros militares: adsb.fi /mil + vectores de OpenSky con indicativo de la Fuerza Pública
-  [].concat(mil.map(x => militarDe(x, "adsb.fi", ahora)), (os.ok ? os.estados : []).map(x => militarDe(x, "OpenSky Network", ahora)))
+  [].concat(mil.map(x => militarDe(x, "adsb.fi", ahora)), (os.ok ? os.estados : []).map(x => militarDe(x, "OpenSky Network", ahora)), fr.ok ? fr.sinMatricula : [])
     .filter(Boolean)
     .forEach(m => { if (!militares[m.hex] || m.vistoMs >= militares[m.hex].vistoMs) militares[m.hex] = m; });
   Object.keys(militares).forEach(h => { if (ahora - militares[h].vistoMs > MIL_VIGENTE_MS) delete militares[h]; });
-  if (!os.ok && !fi.ok) return { esperaExtra: os.esperaExtra || 30000 };
+  if (!os.ok && !fi.ok && !fr.ok) return { esperaExtra: os.esperaExtra || 30000 };
 
-  // Une las dos fuentes: por matrícula gana la posición más reciente
-  const vistas = [].concat(fi.ok ? fi.aeronaves : [], os.ok ? os.aeronaves : []);
+  // Une las fuentes: por matrícula gana la posición más reciente
+  const vistas = [].concat(fr.ok ? fr.aeronaves : [], fi.ok ? fi.aeronaves : [], os.ok ? os.aeronaves : []);
   const recientes = {};
   vistas.forEach(a => {
     const k = a.matricula.replace(/\W/g, "");
@@ -172,7 +219,7 @@ async function ciclo(ultimos) {
   });
   Object.keys(ultimos).forEach(k => { if (!ultimos[k].vistoMs || ahora - ultimos[k].vistoMs > MAX_EDAD_MS) delete ultimos[k]; });
   const vivos = Object.values(ultimos).filter(u => ahora - u.vistoMs <= VIVO_MS);
-  const fuentes = [fi.ok ? "adsb.fi" : null, os.ok ? "OpenSky Network" : null].filter(Boolean);
+  const fuentes = [fr24Estado && fr24Estado.ok && !fr24Estado.muestra ? "Flightradar24" : null, fi.ok ? "adsb.fi" : null, os.ok ? "OpenSky Network" : null].filter(Boolean);
   const datos = {
     fuente: fuentes.join(" + "),
     consultadoMs: ahora,
@@ -183,18 +230,20 @@ async function ciclo(ultimos) {
     conCuenta: CON_CUENTA,
     creditosRestantes: os.ok ? os.restantes : null,
     adsbfi: fi.ok ? { flota: fi.aeronaves.length, total: fi.total } : null,
+    fr24: fr24Estado,
     militares: Object.values(militares),
     aeronaves: vivos,
     ultimos
   };
   const w = await fetch(FIREBASE + "/radar_adsb.json", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos) });
   const nombres = l => l.map(a => a.matricula + (a.hexDistinto ? "*" : "")).join(", ") || "ninguna";
-  log(`adsb.fi ${fi.ok ? "flota " + fi.aeronaves.length + " (" + nombres(fi.aeronaves) + ")" : "sin datos"} · ` +
+  log(`FR24 ${!FR24_TOKEN ? "inactivo" : fr.omitido ? "(espera)" : fr.ok ? (fr.muestra ? "MUESTRA" : "flota " + fr.aeronaves.length + " (" + nombres(fr.aeronaves) + ") · sin matrícula " + fr.sinMatricula.length) : "error"} · ` +
+      `adsb.fi ${fi.ok ? "flota " + fi.aeronaves.length + " (" + nombres(fi.aeronaves) + ")" : "sin datos"} · ` +
       `militares ${Object.keys(militares).length} · OpenSky ${os.ok ? (os.zona === "Colombia" ? "PAÍS " : "CENTRAL ") + os.total + " aeronaves · flota " + os.aeronaves.length + " (" + nombres(os.aeronaves) + ") · créditos " + (os.restantes ?? "?") : "sin datos"} · Firebase ${w.status}`);
   return { esperaExtra: os.ok ? 0 : (os.esperaExtra || 0) };
 }
 
-if (process.env.SOLO_FUNCIONES) { module.exports = { militarDe }; return; }
+if (process.env.SOLO_FUNCIONES) { module.exports = { militarDe, fr24AFormato }; return; }
 
 (async () => {
   const inicio = Date.now();
