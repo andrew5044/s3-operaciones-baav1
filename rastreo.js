@@ -381,6 +381,78 @@
    * su última señal ADS-B en vuelo de los últimos 90 min) que no esté ya ubicado por ADS-B en vivo,
    * y solo si no hay otra anónima del mismo tipo. Nunca se presenta como confirmado.
    */
+  // ---- Identificar aeronaves ocultas por FR24 (sin hex) ----
+  // 1) Tipos que en Colombia solo opera la BAAV1: si hay una sola de ese tipo en la flota, es ella.
+  var TIPOS_EXCLUSIVOS = { AN32: true };
+  // 2) Asignación manual desde la ventana de la aeronave, compartida en Firebase por vuelo (fr24_id).
+  var FIREBASE_ASIG = "https://baav1-d1225-default-rtdb.firebaseio.com/radar_asignaciones";
+  var asignaciones = {}, asigMs = 0;
+  function cargarAsignaciones(forzar) {
+    if (!forzar && Date.now() - asigMs < 15000) return Promise.resolve(asignaciones);
+    asigMs = Date.now();
+    return fetch(FIREBASE_ASIG + ".json?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) { asignaciones = j && typeof j === "object" ? j : {}; return asignaciones; }).catch(function () { return asignaciones; });
+  }
+  function flotaPorTexto(t) {
+    var d = String(t || "").replace(/\D/g, "");
+    if (!d) return null;
+    return N.FLOTA.filter(function (a) { return a.matricula.replace(/\D/g, "") === d || a.matricula.replace(/\D/g, "").slice(-d.length) === d && d.length >= 3; })[0] || null;
+  }
+  function identificarAnonimos(base) {
+    if (!base || !Array.isArray(base.militares)) return;
+    var quedan = [];
+    base.militares.forEach(function (m) {
+      var id = fr24IdDe(m), a = null, motivo = "";
+      var asig = id && asignaciones[id];
+      if (asig && asig.matricula && Date.now() - (asig.ms || 0) < 24 * 3600000) { a = N.FLOTA.filter(function (f) { return f.matricula === asig.matricula; })[0]; motivo = "asignada a mano"; }
+      if (!a && !m.hex && TIPOS_EXCLUSIVOS[String(m.tipo || "").toUpperCase()]) {
+        var tipo = TIPO_ICAO[String(m.tipo).toUpperCase()];
+        var cand = N.FLOTA.filter(function (f) { return f.tipo === tipo; });
+        var anonMismoTipo = base.militares.filter(function (x) { return !x.hex && String(x.tipo || "").toUpperCase() === String(m.tipo).toUpperCase(); }).length;
+        if (cand.length === 1 && anonMismoTipo === 1) { a = cand[0]; motivo = "única " + tipo + " de la flota"; }
+      }
+      if (!a || !a.hex) { quedan.push(m); return; }
+      // Ya tiene señal propia (con su hex) más reciente: se respeta esa
+      var previa = base.aeronaves.filter(function (x) { return x.matricula === a.matricula; })[0];
+      if (previa && (previa.vistoMs || 0) >= (m.vistoMs || 0) && previa.fuente !== "Flightradar24") { return; }
+      var r = N.filtrarADSB([{ hex: a.hex, flight: m.callsign, r: null, t: m.tipo, lat: m.lat, lon: m.lon, alt_baro: m.enTierra ? "ground" : m.altitudFt,
+        gs: m.velocidadKt, track: m.rumbo, squawk: m.squawk, seen: Math.max(0, (Date.now() - (m.vistoMs || Date.now())) / 1000) }], "Flightradar24").aeronaves[0];
+      if (!r) { quedan.push(m); return; }
+      if (!Array.isArray(r.reemplazados)) r.reemplazados = [];
+      remapear(r);
+      Object.assign(r, { fr24Id: id, vistoMs: m.vistoMs, identificada: motivo, asignadaManual: motivo === "asignada a mano", hexOculto: true, fuente: "Flightradar24" });
+      if (previa) base.aeronaves.splice(base.aeronaves.indexOf(previa), 1);
+      base.aeronaves.push(r);
+      var c = String(a.matricula).replace(/\W/g, "");
+      if (!base.ultimos[c] || (base.ultimos[c].vistoMs || 0) <= r.vistoMs) base.ultimos[c] = r;
+      // la trayectoria acumulada como "verde" pasa a la matrícula
+      var k = m.hex || m.id; if (rastros[k] && !rastros[a.matricula]) rastros[a.matricula] = rastros[k].slice();
+    });
+    base.militares = quedan;
+  }
+  function asignarMatricula(id, tipo) {
+    var sug = N.FLOTA.filter(function (f) { return f.tipo === TIPO_ICAO[String(tipo || "").toUpperCase()]; }).map(function (f) { return f.matricula; });
+    var t = window.prompt("¿Qué aeronave de la BAAV1 es este " + (tipo || "avión") + "?\nEscribe el número (ej. 1147)" + (sug.length ? ".\nDe la flota con ese tipo: " + sug.join(", ") : "") +
+      "\n\nSe compartirá con todos los teléfonos mientras dure este vuelo.", sug.length === 1 ? sug[0].replace(/\D/g, "") : "");
+    if (t === null) return;
+    var a = flotaPorTexto(t);
+    if (!a) { aviso("No encontré esa matrícula en la flota", "err"); return; }
+    fetch(FIREBASE_ASIG + "/" + encodeURIComponent(id) + ".json", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ matricula: a.matricula, ms: Date.now() }) })
+      .then(function (r) { if (!r.ok) throw new Error(); asignaciones[id] = { matricula: a.matricula, ms: Date.now() }; milAbierto = null; aviso("✅ Asignado: " + a.matricula, "ok"); return sondearADSB(); })
+      .catch(function () { aviso("No se pudo guardar la asignación", "err"); });
+  }
+  function quitarAsignacion(id) {
+    if (!window.confirm("¿Quitar la matrícula asignada a esta aeronave?")) return;
+    fetch(FIREBASE_ASIG + "/" + encodeURIComponent(id) + ".json", { method: "DELETE" }).then(function () { delete asignaciones[id]; seleccion = null; pintarFicha(); return sondearADSB(); });
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-asignar],[data-quitar-asig]");
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    if (b.hasAttribute("data-asignar")) asignarMatricula(b.getAttribute("data-asignar"), b.getAttribute("data-tipo"));
+    else quitarAsignacion(b.getAttribute("data-quitar-asig"));
+  }, true);
+
   function probableFlota(m, anonimasPorTipo) {
     var tipo = TIPO_ICAO[String(m.tipo || "").toUpperCase()];
     if (m.hex || !tipo || anonimasPorTipo[tipo] !== 1) return null;
@@ -407,7 +479,8 @@
         ' · Velocidad: <b>' + (m.velocidadKt != null ? m.velocidadKt + ' kt' : '—') + '</b></div>' +
       (m.probable ? '<div style="color:#ffd43b;margin-top:4px;">Probablemente <b>' + esc(m.probable) + '</b>: es el único ' + esc(TIPO_ICAO[String(m.tipo).toUpperCase()] || m.tipo) + ' de la flota en vuelo según los mensajes o su última señal. <b>No confirmado</b>: Flightradar24 oculta su identidad.</div>' : '') +
       '<div style="font-size:10.5px;opacity:.7;margin-top:4px;">Hex ' + esc(m.hex || "oculto") + (m.squawk && m.squawk !== "0" ? ' · squawk ' + esc(m.squawk) : '') + ' · ' + esc(m.motivo || "") + ' · ' + esc(m.fuente || "") + ' · hace ' + edad + ' min</div>' +
-      '<div style="font-size:10.5px;opacity:.7;">No es de la flota BAAV1.</div>';
+      (fr24IdDe(m) && !m.hex ? '<button type="button" data-asignar="' + esc(fr24IdDe(m)) + '" data-tipo="' + esc(m.tipo || "") + '" style="margin-top:6px;width:100%;min-height:34px;border-radius:8px;border:1px solid #ffd43b;background:#ffd43b;color:#111;font-weight:800;cursor:pointer;">✈️ Es de la BAAV1: asignar matrícula</button>'
+        : '<div style="font-size:10.5px;opacity:.7;">No es de la flota BAAV1.</div>');
   }
   var milAbierto = null, redibujandoMil = false;   // ventana abierta: se conserva entre redibujos
   function dibujarMilitares() {
@@ -514,7 +587,9 @@
     var alt = x ? (x.enTierra ? "0 ft" : (x.altitudFt !== null ? x.altitudFt.toLocaleString("es-CO") + " ft" : "—")) : (v && v.estado === "EN_TIERRA" ? "0 ft" : "—");
     var vel = x && x.velocidadKt !== null ? Math.round(x.velocidadKt) + " kts" : (v && v.estado === "EN_TIERRA" ? "0 kts" : (a && N.VELOCIDAD_KT[a.tipo] ? "≈ " + N.VELOCIDAD_KT[a.tipo] + " kts" : "—"));
     var fuente = esUltimo ? '<span class="rt-f-fuente" style="background:#b8bec6;color:#111;">ÚLTIMA SEÑAL HACE ' + (s.ultimo.edadMin < 60 ? s.ultimo.edadMin + " MIN" : Math.round(s.ultimo.edadMin / 60) + " H") + '</span>'
-      : x ? '<span class="rt-f-fuente" style="background:#ffd43b;color:#111;">' + (/Flightradar24/.test(x.fuente || "") ? "FLIGHTRADAR24 EN VIVO" : "ADS-B EN VIVO") + '</span>' : '<span class="rt-f-fuente" style="background:#5b5f66;color:#fff;">ESTIMADA · MENSAJES</span>';
+      : x ? '<span class="rt-f-fuente" style="background:#ffd43b;color:#111;">' + (/Flightradar24/.test(x.fuente || "") ? "FLIGHTRADAR24 EN VIVO" : "ADS-B EN VIVO") + '</span>' +
+        (x.identificada ? ' <span class="rt-f-fuente" style="background:#2b3a4d;color:#fff;" title="Flightradar24 oculta su código">' + (x.asignadaManual ? 'ASIGNADA A MANO' : 'IDENTIFICADA: ' + esc(x.identificada.toUpperCase())) + '</span>' +
+          (x.asignadaManual && x.fr24Id ? ' <button type="button" data-quitar-asig="' + esc(x.fr24Id) + '" class="rt-f-fuente" style="background:#5b5f66;color:#fff;border:0;cursor:pointer;">Quitar</button>' : '') : '') : '<span class="rt-f-fuente" style="background:#5b5f66;color:#fff;">ESTIMADA · MENSAJES</span>';
 
     f.innerHTML =
       '<div class="rt-f-cab">' +
@@ -1119,7 +1194,10 @@
         var f = j && (j.data || []).filter(function (x) { return x.fr24_id === o.id; })[0];
         if (!f) return;
         var t = f.timestamp ? Date.parse(f.timestamp) : Date.now(), tierra = (f.alt === 0 || f.alt == null) && (Number(f.gspeed) || 0) < 50;
-        Object.assign(o.m, { lat: f.lat, lon: f.lon, altitudFt: tierra ? 0 : f.alt, velocidadKt: f.gspeed, rumbo: f.track, enTierra: tierra, vistoMs: t, segundosDesdeContacto: 0 });
+        var nuevo = { lat: f.lat, lon: f.lon, altitudFt: tierra ? 0 : f.alt, velocidadKt: f.gspeed, rumbo: f.track, enTierra: tierra, vistoMs: t, segundosDesdeContacto: 0 };
+        Object.assign(o.m, nuevo);
+        // también en el último dato de FR24, para que el próximo sondeo no la devuelva a una posición vieja
+        if (fr24.datos) [].concat(fr24.datos.militares, fr24.datos.aeronaves).forEach(function (y) { if (y && fr24IdDe(y) === o.id && (y.vistoMs || 0) < t) Object.assign(y, nuevo); });
         anotarRastro(o.m.matricula && seleccion ? o.m.matricula : (o.m.hex || o.m.id), f.lat, f.lon, tierra ? 0 : f.alt, t);
         dibujarSoloMapa();
       }).catch(function () {});
@@ -1150,7 +1228,7 @@
   function sondearADSB() {
     var pedidos = [fetch(FIREBASE_ADSB + "?t=" + Date.now(), { cache: "no-store" }).then(function (r) { if (!r.ok) throw new Error("Firebase " + r.status); return r.json(); })
       .then(function (j) { return j ? aceptarADSB(j, "OpenSky Network") : null; }),
-    consultarFR24Nav(false)];
+    consultarFR24Nav(false), cargarAsignaciones(false)];
     if (cfg.fuente === "servidor" && cfg.url) {
       var u = cfg.url.replace(/\/+$/, "") + "/api/adsb" + (cfg.tokenLectura ? "?token=" + encodeURIComponent(cfg.tokenLectura) : "");
       pedidos.push(fetch(u, { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { return j && j.aeronaves && j.aeronaves.length ? aceptarADSB(j, j.fuente) : null; }).catch(function () { return null; }));
@@ -1158,9 +1236,10 @@
     return Promise.all(pedidos.map(function (p) { return p.catch(function (e) { return { error: e.message }; }); })).then(function (res) {
       var base = res[0], dFR = res[1] && !res[1].error ? res[1] : null;
       if (dFR) base = unirFR24(base && !base.error ? base : null, dFR);
+      if (base && !base.error) identificarAnonimos(base);
       if (!base || base.error) { adsb.error = base && base.error ? base.error : "sin datos todavía"; if (panel === "adsb") pintarPanel(); return; }
-      if (res[2] && res[2].aeronaves) {   // el servidor propio (receptor) complementa: gana el dato más reciente por aeronave
-        res[2].aeronaves.forEach(function (x) {
+      if (res[3] && res[3].aeronaves) {   // el servidor propio (receptor) complementa: gana el dato más reciente por aeronave
+        res[3].aeronaves.forEach(function (x) {
           var i = base.aeronaves.map(function (y) { return y.matricula; }).indexOf(x.matricula);
           if (i === -1) base.aeronaves.push(x);
         });
@@ -1176,7 +1255,7 @@
   }
 
   // Auto-actualización: si se publicó una versión nueva, la página se recarga sola
-  var VERSION_APP = "20261204f", versionRevisada = 0;
+  var VERSION_APP = "20261204g", versionRevisada = 0;
   function revisarVersion() {
     if (Date.now() - versionRevisada < 120000) return;
     versionRevisada = Date.now();
