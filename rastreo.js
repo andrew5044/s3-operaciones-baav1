@@ -32,7 +32,7 @@
   var cfg = leer(LS_CFG, null) || { fuente: "local", url: "", tokenLectura: "", tokenIngesta: "", intervalo: 20 };
   if (cfg.fuente !== "servidor") cfg.fuente = "local";
   var estado = cfg.fuente === "local" ? (leer(LS_LOCAL, null) || N.estadoVacio()) : (leer(LS_CACHE, null) || N.estadoVacio());
-  var mapa = null, capaDeptos = null, capaAeros = null, capaVuelos = null, capaMil = null, deptos = null;
+  var mapa = null, capaDeptos = null, capaAeros = null, capaVuelos = null, capaMil = null, capaRastro = null, deptos = null;
   var iniciado = false, visible = false, timerRender = null, timerSondeo = null;
   var panel = "aeronaves", seleccion = null, ultimoSondeo = 0, errorServidor = "";
   // ADS-B en vivo (ya filtrado y enriquecido por N.filtrarADSB)
@@ -260,6 +260,7 @@
     mapa.on("zoomend", etiquetasAeros);
     setTimeout(etiquetasAeros, 50);
 
+    capaRastro = L.layerGroup().addTo(mapa);
     capaMil = L.layerGroup();
     if (cfg.verMil !== false) capaMil.addTo(mapa);
     capaVuelos = L.layerGroup().addTo(mapa);
@@ -417,12 +418,14 @@
     (adsb.militares || []).forEach(function (m) {
       m.probable = probableFlota(m, porTipo);
       var clave = m.hex || m.id;
-      var mk = L.marker([m.lat, m.lon], { icon: iconoMil(m), zIndexOffset: 200 })
+      var pm = extrapolar(m.lat, m.lon, m.enTierra ? 0 : m.velocidadKt, m.rumbo, m.vistoMs);
+      if (milAbierto === clave) dibujarRastro(clave, fr24IdDe(m), pm, m.altitudFt);
+      var mk = L.marker([pm.lat, pm.lon], { icon: iconoMil(m), zIndexOffset: 200 })
         .bindTooltip(nombreMil(m) + (m.tipo && (m.hex || m.probable) ? " · " + m.tipo : ""), { permanent: true, direction: "right", offset: [10, 0], className: "rt-etq mil" })
         .bindPopup(popupMil(m), { maxWidth: 280, className: "rt-pop-mil" })
         .on("click", function (e) { L.DomEvent.stopPropagation(e); })
-        .on("popupopen", function () { milAbierto = clave; })
-        .on("popupclose", function () { if (!redibujandoMil && milAbierto === clave) milAbierto = null; })
+        .on("popupopen", function () { if (milAbierto !== clave) { milAbierto = clave; dibujarRastro(clave, fr24IdDe(m), pm, m.altitudFt); } })
+        .on("popupclose", function () { if (!redibujandoMil && milAbierto === clave) { milAbierto = null; if (capaRastro) capaRastro.clearLayers(); } })
         .addTo(capaMil);
       if (milAbierto === clave) mk.openPopup();
     });
@@ -431,6 +434,7 @@
   function dibujarMapa(lista) {
     if (!mapa) return;
     capaVuelos.clearLayers();
+    if (capaRastro) capaRastro.clearLayers();
     dibujarMilitares();
     var enTierraPorAero = {};
     lista.forEach(function (s) {
@@ -453,6 +457,7 @@
         L.polyline([[lat, lon], [d.lat, d.lon]], { color: sel ? "#ff5a36" : "#ffd43b", weight: 2, opacity: sel ? .8 : .35, dashArray: "6 7", interactive: false }).addTo(capaVuelos);
       }
       var datoX = s.vivo ? s.vivo.dato : (s.ultimo ? s.ultimo.dato : null), otroCs = indicativoDistinto(s.a, datoX);
+      if (sel && datoX) dibujarRastro(s.a.matricula, datoX.fr24Id || null, { lat: lat, lon: lon }, datoX.enTierra ? 0 : datoX.altitudFt);
       var etiqueta = s.a.matricula + (otroCs ? " (" + otroCs + ")" : "") + (pos.estimada ? " ≈" : "") + (pos.viejo ? " · " + (s.ultimo.edadMin < 60 ? s.ultimo.edadMin + " min" : Math.round(s.ultimo.edadMin / 60) + " h") : "");
       var mk = L.marker([lat, lon], { icon: iconoAvion(pos.tierra ? ((s.vivo || s.ultimo) ? pos.rumbo : 0) : pos.rumbo, pos.estimada, sel, pos.viejo), zIndexOffset: sel ? 3000 : (s.vivo ? 2000 : (pos.viejo ? 500 : 1000)) });
       mk.bindTooltip(etiqueta, { permanent: true, interactive: true, direction: "right", offset: [12, 0], className: "rt-etq" + (sel ? " sel" : (pos.estimada || pos.viejo ? " est" : "")) })
@@ -977,7 +982,7 @@
   // ---- Flightradar24 directo desde el navegador (la API permite CORS) ----
   // El token vive solo en este dispositivo (Ajustes), nunca en el repositorio.
   var FR24_URL = "https://fr24api.flightradar24.com/api/live/flight-positions/full?bounds=13.5,-4.5,-80,-66.5&aircraft=AN32,AC90,AC95,B350,BE20,BE9L,C208,C212";
-  var FR24_CADA_MS = 60000;
+  var FR24_CADA_MS = 60000, FR24_CADA_SEL_MS = 30000;   // cada consulta gasta créditos de FR24
   // Token "S3" de la cuenta FR24 de la unidad, incluido a petición del dueño (4-dic-2026) para que funcione
   // en todos los dispositivos sin configurarlo. Es visible para cualquiera: si se abusa, revocarlo en
   // fr24api.flightradar24.com y cambiarlo aquí. El botón FR24 permite usar otro token por dispositivo.
@@ -987,7 +992,8 @@
   function limpioFR(v) { return N.esValorNulo(v) ? null : String(v).trim(); }
   function consultarFR24Nav(forzar) {
     if (!tokenFR24()) return Promise.resolve(null);
-    if (!forzar && Date.now() - fr24.ms < FR24_CADA_MS) return Promise.resolve(fr24.datos);
+    var cada = (seleccion || milAbierto) ? FR24_CADA_SEL_MS : FR24_CADA_MS;
+    if (!forzar && Date.now() - fr24.ms < cada) return Promise.resolve(fr24.datos);
     fr24.ms = Date.now();
     return fetch(FR24_URL, { headers: { Authorization: "Bearer " + tokenFR24(), "Accept-Version": "v1", Accept: "application/json" }, cache: "no-store" }).then(function (r) {
       if (r.status === 401 || r.status === 403) throw new Error("Flightradar24 rechazó el token");
@@ -1001,7 +1007,9 @@
         return { id: f.fr24_id, hex: f.hex, flight: f.callsign, r: f.reg, t: f.type, lat: f.lat, lon: f.lon, alt_baro: tierra ? "ground" : f.alt,
           gs: f.gspeed, track: f.track, baro_rate: f.vspeed, squawk: f.squawk && Number(f.squawk) !== 0 ? String(f.squawk) : null, seen: Math.max(0, (ahora - ts) / 1000) };
       }).filter(function (x) { return typeof x.lat === "number" && typeof x.lon === "number" && x.lat >= -4.5 && x.lat <= 13.5 && x.lon >= -80 && x.lon <= -66.5; });
-      var flota = N.filtrarADSB(lista, "Flightradar24").aeronaves;
+      var flota = N.filtrarADSB(lista, "Flightradar24").aeronaves, idPorHex = {};
+      lista.forEach(function (x) { var h = N.hexNormalizado(x.hex); if (h && x.id) idPorHex[h] = x.id; });
+      flota.forEach(function (x) { x.fr24Id = idPorHex[N.hexNormalizado(x.hex)] || null; });
       flota.forEach(function (x) { if (!Array.isArray(x.reemplazados)) x.reemplazados = []; remapear(x); x.vistoMs = ahora - (x.segundosDesdeContacto || 0) * 1000; });
       // Sin hex o sin matrícula y no es de la flota → capa verde (bloqueadas/militares)
       var militares = lista.filter(function (x) {
@@ -1019,6 +1027,53 @@
       return fr24.datos;
     }).catch(function (e) { fr24.error = e.message; fr24.datos = null; throw e; });
   }
+  // ---- Trayectoria (como en Flightradar24): se acumula con cada señal y, si la aeronave
+  // viene de FR24, al tocarla se pide una vez su recorrido completo (flight-tracks) ----
+  var rastros = {}, pistas = {};
+  function anotarRastro(clave, lat, lon, alt, t) {
+    if (!clave || typeof lat !== "number" || typeof lon !== "number" || !t) return;
+    var r = rastros[clave] = rastros[clave] || [], u = r[r.length - 1];
+    if (u && t <= u.t) return;
+    if (u && Math.abs(u.lat - lat) < 1e-5 && Math.abs(u.lon - lon) < 1e-5) { u.t = t; return; }
+    r.push({ lat: lat, lon: lon, alt: alt, t: t });
+    while (r.length && (r[0].t < t - 6 * 3600000 || r.length > 3000)) r.shift();
+  }
+  function fr24IdDe(m) { var x = /^FR24-([0-9a-f]+)$/i.exec(m.id || ""); return x ? x[1] : (m.fr24Id || null); }
+  function extrapolar(lat, lon, kt, rumbo, desdeMs) {
+    var dt = desdeMs ? (Date.now() - desdeMs) / 1000 : 0;
+    if (!kt || kt < 40 || rumbo == null || dt <= 0 || dt > 180) return { lat: lat, lon: lon };
+    var nm = kt * dt / 3600, ang = rumbo * Math.PI / 180;
+    return { lat: lat + (nm / 60) * Math.cos(ang), lon: lon + (nm / 60) * Math.sin(ang) / Math.cos(lat * Math.PI / 180) };
+  }
+  function colorAlt(ft) {   // tierra amarillo → bajo verde → alto azul/violeta
+    var a = Math.max(0, Math.min(Number(ft) || 0, 30000));
+    return "hsl(" + Math.round(50 + a / 30000 * 230) + ",90%,55%)";
+  }
+  function pedirPista(id) {
+    if (!id || pistas[id] || !tokenFR24()) return;
+    pistas[id] = { cargando: true, puntos: [] };
+    fetch("https://fr24api.flightradar24.com/api/flight-tracks?flight_id=" + encodeURIComponent(id), { headers: { Authorization: "Bearer " + tokenFR24(), "Accept-Version": "v1", Accept: "application/json" }, cache: "no-store" })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (j) {
+        var d = Array.isArray(j) ? j[0] : (j && j.data ? j.data[0] : j);
+        pistas[id] = { puntos: ((d && d.tracks) || []).map(function (p) { return { lat: p.lat, lon: p.lon, alt: p.alt, t: Date.parse(p.timestamp) }; })
+          .filter(function (p) { return typeof p.lat === "number" && typeof p.lon === "number" && p.t; }) };
+        render();
+      }).catch(function () { pistas[id] = { puntos: [], fallo: Date.now() }; });
+  }
+  function dibujarRastro(clave, id, actual, altActual) {
+    if (!capaRastro) return;
+    capaRastro.clearLayers();
+    if (id) pedirPista(id);
+    var base = id && pistas[id] ? pistas[id].puntos : [], ult = base.length ? base[base.length - 1].t : 0;
+    var pts = base.concat((rastros[clave] || []).filter(function (p) { return p.t > ult; }));
+    if (actual) pts = pts.concat([{ lat: actual.lat, lon: actual.lon, alt: altActual != null ? altActual : (pts.length ? pts[pts.length - 1].alt : 0) }]);
+    if (pts.length > 1) L.polyline(pts.map(function (q) { return [q.lat, q.lon]; }), { color: "#0b0f14", weight: 6.5, opacity: .55, interactive: false }).addTo(capaRastro);
+    for (var i = 1; i < pts.length; i++) {
+      L.polyline([[pts[i - 1].lat, pts[i - 1].lon], [pts[i].lat, pts[i].lon]], { color: colorAlt(pts[i].alt), weight: 3.5, opacity: .95, interactive: false }).addTo(capaRastro);
+    }
+  }
+
   function pintarBotonFR24() {
     var b = $("rtBtnFR24"); if (!b) return;
     var c = !tokenFR24() ? ["#5f6b7a", "#fff", "Flightradar24: toca para conectar"] : fr24.error ? ["#e53935", "#fff", "Flightradar24: " + fr24.error] : ["#2e7d32", "#fff", "Flightradar24 conectado"];
@@ -1059,10 +1114,21 @@
         });
       }
       adsb = base;
+      base.aeronaves.forEach(function (x) {
+        var t = x.vistoMs || (base.consultado - (x.segundosDesdeContacto || 0) * 1000);
+        anotarRastro(x.matricula, x.lat, x.lon, x.enTierra ? 0 : x.altitudFt, t);
+      });
+      (base.militares || []).forEach(function (m) { anotarRastro(m.hex || m.id, m.lat, m.lon, m.enTierra ? 0 : m.altitudFt, m.vistoMs); });
       render(); if (panel === "adsb") pintarPanel(); if (seleccion) pintarFicha();
     });
   }
 
+  // Al volver a la app (desde otra app o con la pantalla apagada) se actualiza de inmediato
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState !== "visible" || !visible || !iniciado) return;
+    if (Date.now() - fr24.ms > 20000) fr24.ms = 0;
+    sondearADSB();
+  });
   function programarSondeo() {
     detenerSondeo();
     if (!visible) return;
