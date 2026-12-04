@@ -28,6 +28,9 @@ const CON_CUENTA = !!(process.env.OPENSKY_CLIENT_ID && process.env.OPENSKY_CLIEN
 //   Con cuenta (4.000/día):        cada 60 s, país cada 3.er ciclo   → ~2.400 créditos/día
 const INTERVALO_S = Number(process.env.INTERVALO_S) || (CON_CUENTA ? 60 : 240);
 const CADA_PAIS = CON_CUENTA ? 3 : 6;
+// adsb.fi (gratis, 1 consulta/s) se consulta cada CICLO_S; OpenSky solo cada INTERVALO_S por sus créditos
+const CICLO_S = Number(process.env.CICLO_S) || 20;
+const RASTRO_MS = 3 * 3600000, RASTRO_MAX = 600;   // trayectorias: últimas 3 h, hasta 600 puntos por aeronave
 const MAX_EDAD_MS = 2 * 3600000;        // no se guarda ni se muestra nada visto hace más de 2 h
 const VIVO_MS = 15 * 60000;             // visto en los últimos 15 min = en vivo
 const DURACION_MS = (Number(process.env.DURACION_MIN) || 340) * 60000;
@@ -200,22 +203,36 @@ async function consultarFR24(ahora) {
   return { ok: true, aeronaves, sinMatricula: sinMatricula.concat(anonimos), anonimos: anonimos.length, total: lista.length, enColombia: dentro.length, muestra };
 }
 
+let osSiguiente = 0, osUltimo = null, rastrosCambio = false;
+const rastros = {};
+function anotarRastro(clave, a, t) {
+  if (!clave || typeof a.lat !== "number" || typeof a.lon !== "number" || !t) return;
+  const r = rastros[clave] = rastros[clave] || [], u = r[r.length - 1];
+  if (u && t <= u[3]) return;
+  if (u && Math.abs(u[0] - a.lat) < 1e-5 && Math.abs(u[1] - a.lon) < 1e-5) return;
+  r.push([+a.lat.toFixed(5), +a.lon.toFixed(5), a.enTierra ? 0 : (typeof a.altitudFt === "number" ? Math.round(a.altitudFt) : null), t]);
+  while (r.length && (r[0][3] < t - RASTRO_MS || r.length > RASTRO_MAX)) r.shift();
+  rastrosCambio = true;
+}
+
 async function ciclo(ultimos) {
   const ahora = Date.now();
   const fr = await consultarFR24(ahora).catch(e => { log("Flightradar24 error:", e.message); return { ok: false, error: e.message }; });
   if (!fr.omitido) fr24Estado = fr.inactivo ? null : { ok: fr.ok, flota: fr.ok ? fr.aeronaves.length : 0, sinIdentificar: fr.anonimos || 0, enColombia: fr.enColombia || 0, total: fr.total || 0, muestra: !!fr.muestra, error: fr.error || null, consultadoMs: ahora };
   // Cada fuente por separado: si una falla o llega a su límite, la otra sigue alimentando el radar
   const [os, fi, mil] = await Promise.all([
-    consultarOpenSky().catch(e => { log("OpenSky error:", e.message); return { ok: false, esperaExtra: 30000 }; }),
+    ahora < osSiguiente ? Promise.resolve({ ok: false, omitido: true }) : consultarOpenSky().catch(e => { log("OpenSky error:", e.message); return { ok: false, esperaExtra: 30000 }; }),
     consultarAdsbFi().catch(e => { log("adsb.fi error:", e.message); return { ok: false }; }),
     consultarAdsbFiMil().catch(e => { log("adsb.fi /mil error:", e.message); return []; })
   ]);
+  if (!os.omitido) osSiguiente = ahora + INTERVALO_S * 1000 + (os.ok ? 0 : (os.esperaExtra || 0));
+  if (os.ok) osUltimo = os;
   // Otros militares: adsb.fi /mil + vectores de OpenSky con indicativo de la Fuerza Pública
   [].concat(mil.map(x => militarDe(x, "adsb.fi", ahora)), (os.ok ? os.estados : []).map(x => militarDe(x, "OpenSky Network", ahora)), fr.ok ? fr.sinMatricula : [])
     .filter(Boolean)
     .forEach(m => { const k = m.hex || m.id; if (!militares[k] || m.vistoMs >= militares[k].vistoMs) militares[k] = m; });
   Object.keys(militares).forEach(h => { if (ahora - militares[h].vistoMs > MIL_VIGENTE_MS) delete militares[h]; });
-  if (!os.ok && !fi.ok && !fr.ok) return { esperaExtra: os.esperaExtra || 30000 };
+  if (!os.ok && !fi.ok && !fr.ok) return { esperaExtra: 30000 };
 
   // Une las fuentes: por matrícula gana la posición más reciente
   const vistas = [].concat(fr.ok ? fr.aeronaves : [], fi.ok ? fi.aeronaves : [], os.ok ? os.aeronaves : []);
@@ -227,19 +244,23 @@ async function ciclo(ultimos) {
   });
   Object.keys(recientes).forEach(k => {
     if (!ultimos[k] || recientes[k].vistoMs >= (ultimos[k].vistoMs || 0)) ultimos[k] = recientes[k];
+    anotarRastro(k, recientes[k], recientes[k].vistoMs);
   });
+  Object.keys(militares).forEach(k => anotarRastro(k.replace(/[.#$\/\[\]]/g, "_"), militares[k], militares[k].vistoMs));
+  Object.keys(rastros).forEach(k => { const r = rastros[k]; if (!r.length || ahora - r[r.length - 1][3] > RASTRO_MS) { delete rastros[k]; rastrosCambio = true; } });
   Object.keys(ultimos).forEach(k => { if (!ultimos[k].vistoMs || ahora - ultimos[k].vistoMs > MAX_EDAD_MS) delete ultimos[k]; });
   const vivos = Object.values(ultimos).filter(u => ahora - u.vistoMs <= VIVO_MS);
-  const fuentes = [fr24Estado && fr24Estado.ok && !fr24Estado.muestra ? "Flightradar24" : null, fi.ok ? "adsb.fi" : null, os.ok ? "OpenSky Network" : null].filter(Boolean);
+  const osV = os.ok ? os : (osUltimo && ahora - osSiguiente < 0 ? osUltimo : null);   // último dato de OpenSky mientras no toca consultar
+  const fuentes = [fr24Estado && fr24Estado.ok && !fr24Estado.muestra ? "Flightradar24" : null, fi.ok ? "adsb.fi" : null, osV ? "OpenSky Network" : null].filter(Boolean);
   const datos = {
     fuente: fuentes.join(" + "),
     consultadoMs: ahora,
     actualizado: N.isoColombia(ahora),
-    totalRegion: os.ok ? os.total : null,
-    zona: os.ok ? os.zona : null,
-    descartadas: os.ok ? os.descartadas : 0,
+    totalRegion: osV ? osV.total : null,
+    zona: osV ? osV.zona : null,
+    descartadas: osV ? osV.descartadas : 0,
     conCuenta: CON_CUENTA,
-    creditosRestantes: os.ok ? os.restantes : null,
+    creditosRestantes: osV ? osV.restantes : null,
     adsbfi: fi.ok ? { flota: fi.aeronaves.length, total: fi.total } : null,
     fr24: fr24Estado,
     militares: Object.values(militares),
@@ -247,11 +268,16 @@ async function ciclo(ultimos) {
     ultimos
   };
   const w = await fetch(FIREBASE + "/radar_adsb.json", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos) });
+  // Trayectorias en una ruta aparte: la app solo la descarga al tocar una aeronave
+  if (rastrosCambio) {
+    const wr = await fetch(FIREBASE + "/radar_rastros.json", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(rastros) }).catch(e => ({ status: e.message }));
+    if (wr.status === 200) rastrosCambio = false;
+  }
   const nombres = l => l.map(a => a.matricula + (a.hexDistinto ? "*" : "")).join(", ") || "ninguna";
   log(`FR24 ${!FR24_TOKEN ? "inactivo" : fr.omitido ? "(espera)" : fr.ok ? (fr.muestra ? "MUESTRA" : "flota " + fr.aeronaves.length + " (" + nombres(fr.aeronaves) + ") · sin identificar " + fr.anonimos + " · sin matrícula " + (fr.sinMatricula.length - fr.anonimos)) : "error"} · ` +
       `adsb.fi ${fi.ok ? "flota " + fi.aeronaves.length + " (" + nombres(fi.aeronaves) + ")" : "sin datos"} · ` +
-      `militares ${Object.keys(militares).length} · OpenSky ${os.ok ? (os.zona === "Colombia" ? "PAÍS " : "CENTRAL ") + os.total + " aeronaves · flota " + os.aeronaves.length + " (" + nombres(os.aeronaves) + ") · créditos " + (os.restantes ?? "?") : "sin datos"} · Firebase ${w.status}`);
-  return { esperaExtra: os.ok ? 0 : (os.esperaExtra || 0) };
+      `militares ${Object.keys(militares).length} · OpenSky ${os.omitido ? "(espera)" : os.ok ? (os.zona === "Colombia" ? "PAÍS " : "CENTRAL ") + os.total + " aeronaves · flota " + os.aeronaves.length + " (" + nombres(os.aeronaves) + ") · créditos " + (os.restantes ?? "?") : "sin datos"} · Firebase ${w.status}`);
+  return { esperaExtra: 0 };
 }
 
 if (process.env.SOLO_FUNCIONES) { module.exports = { militarDe, fr24AFormato }; return; }
@@ -264,11 +290,16 @@ if (process.env.SOLO_FUNCIONES) { module.exports = { militarDe, fr24AFormato }; 
     const r = N.filtrarADSB([{ hex: u.hex, flight: u.callsign, lat: u.lat, lon: u.lon, alt_baro: u.enTierra ? "ground" : u.altitudFt, gs: u.velocidadKt, track: u.rumbo }], u.fuente || "ADS-B").aeronaves[0];
     if (r) ultimos[r.matricula.replace(/\W/g, "")] = Object.assign({}, u, r, { vistoMs: u.vistoMs });
   });
-  log(`Inicio · adsb.fi + ${CON_CUENTA ? "con cuenta OpenSky" : "sin cuenta (anónimo)"} · cada ${INTERVALO_S} s (país cada ${CADA_PAIS}) · ${N.HEX_AUTORIZADOS.length} ICAO24 autorizados`);
+  try {   // continúa las trayectorias de la ejecución anterior
+    const r = await fetch(FIREBASE + "/radar_rastros.json");
+    const j = r.ok ? await r.json() : null;
+    if (j && typeof j === "object") Object.keys(j).forEach(k => { if (Array.isArray(j[k])) rastros[k] = j[k].filter(q => Array.isArray(q) && q.length === 4); });
+  } catch (e) {}
+  log(`Inicio · adsb.fi + ${CON_CUENTA ? "con cuenta OpenSky" : "sin cuenta (anónimo)"} · adsb.fi cada ${CICLO_S} s · OpenSky cada ${INTERVALO_S} s (país cada ${CADA_PAIS}) · ${N.HEX_AUTORIZADOS.length} ICAO24 autorizados`);
   while (Date.now() - inicio < DURACION_MS) {
     let extra = 0;
     try { extra = (await ciclo(ultimos)).esperaExtra; } catch (e) { log("Error:", e.message); extra = 30000; }
-    await dormir(INTERVALO_S * 1000 + extra);
+    await dormir(CICLO_S * 1000 + extra);
   }
   log("Fin del ciclo; el horario lanza el siguiente.");
 })();

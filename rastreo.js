@@ -33,7 +33,7 @@
   if (cfg.fuente !== "servidor") cfg.fuente = "local";
   var estado = cfg.fuente === "local" ? (leer(LS_LOCAL, null) || N.estadoVacio()) : (leer(LS_CACHE, null) || N.estadoVacio());
   var mapa = null, capaDeptos = null, capaAeros = null, capaVuelos = null, capaMil = null, capaRastro = null, deptos = null;
-  var iniciado = false, visible = false, timerRender = null, timerSondeo = null;
+  var iniciado = false, visible = false, timerRender = null, timerSondeo = null, timerMov = null;
   var panel = "aeronaves", seleccion = null, ultimoSondeo = 0, errorServidor = "";
   // ADS-B en vivo (ya filtrado y enriquecido por N.filtrarADSB)
   var adsb = { aeronaves: [], ultimos: {}, descartadas: 0, totalRegion: 0, fuente: null, consultado: 0, error: "", fallos: [] };
@@ -422,7 +422,7 @@
       if (milAbierto === clave) dibujarRastro(clave, fr24IdDe(m), pm, m.altitudFt);
       var mk = L.marker([pm.lat, pm.lon], { icon: iconoMil(m), zIndexOffset: 200 })
         .bindTooltip(nombreMil(m) + (m.tipo && (m.hex || m.probable) ? " · " + m.tipo : ""), { permanent: true, direction: "right", offset: [10, 0], className: "rt-etq mil" })
-        .bindPopup(popupMil(m), { maxWidth: 280, className: "rt-pop-mil" })
+        .bindPopup(popupMil(m), { maxWidth: 280, className: "rt-pop-mil", autoPan: milAbierto !== clave })   // al reabrir en cada redibujo no mueve el mapa
         .on("click", function (e) { L.DomEvent.stopPropagation(e); })
         .on("popupopen", function () { if (milAbierto !== clave) { milAbierto = clave; dibujarRastro(clave, fr24IdDe(m), pm, m.altitudFt); } })
         .on("popupclose", function () { if (!redibujandoMil && milAbierto === clave) { milAbierto = null; if (capaRastro) capaRastro.clearLayers(); } })
@@ -997,7 +997,8 @@
     fr24.ms = Date.now();
     return fetch(FR24_URL, { headers: { Authorization: "Bearer " + tokenFR24(), "Accept-Version": "v1", Accept: "application/json" }, cache: "no-store" }).then(function (r) {
       if (r.status === 401 || r.status === 403) throw new Error("Flightradar24 rechazó el token");
-      if (r.status === 402 || r.status === 429) throw new Error("Flightradar24: sin créditos o límite de consultas");
+      if (r.status === 402) throw new Error("Flightradar24: sin créditos");
+      if (r.status === 429) throw new Error("Flightradar24: límite de consultas por minuto");
       if (!r.ok) throw new Error("Flightradar24 respondió " + r.status);
       return r.json();
     }).then(function (j) {
@@ -1025,11 +1026,29 @@
       });
       fr24.datos = { aeronaves: flota, militares: militares, consultado: ahora }; fr24.error = "";
       return fr24.datos;
-    }).catch(function (e) { fr24.error = e.message; fr24.datos = null; throw e; });
+    }).catch(function (e) {
+      var grave = /token|créditos/.test(e.message);
+      if (/límite/.test(e.message)) grave = false;
+      if (grave || !fr24.datos || Date.now() - fr24.datos.consultado > 180000) { fr24.error = e.message; fr24.datos = null; }
+      throw e;
+    });
   }
   // ---- Trayectoria (como en Flightradar24): se acumula con cada señal y, si la aeronave
   // viene de FR24, al tocarla se pide una vez su recorrido completo (flight-tracks) ----
-  var rastros = {}, pistas = {};
+  var rastros = {}, pistas = {}, rastrosFB = {};
+  var FIREBASE_RASTROS = "https://baav1-d1225-default-rtdb.firebaseio.com/radar_rastros/";
+  function pedirRastroFB(clave) {   // recorrido guardado por el proceso automático (aunque la app estuviera cerrada)
+    var c = String(clave).replace(/[.#$\/\[\]]/g, "_"), e = rastrosFB[c];
+    if (e && (e.cargando || Date.now() - e.ms < 20000)) return;
+    rastrosFB[c] = { cargando: true, ms: Date.now(), puntos: e ? e.puntos : [] };
+    fetch(FIREBASE_RASTROS + encodeURIComponent(c) + ".json?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        var pts = (Array.isArray(j) ? j : []).filter(function (q) { return Array.isArray(q) && typeof q[0] === "number"; }).map(function (q) { return { lat: q[0], lon: q[1], alt: q[2], t: q[3] }; });
+        var antes = rastrosFB[c].puntos.length;
+        rastrosFB[c] = { ms: Date.now(), puntos: pts };
+        if (pts.length !== antes) dibujarSoloMapa();
+      }).catch(function () { rastrosFB[c] = { ms: Date.now(), puntos: e ? e.puntos : [] }; });
+  }
   function anotarRastro(clave, lat, lon, alt, t) {
     if (!clave || typeof lat !== "number" || typeof lon !== "number" || !t) return;
     var r = rastros[clave] = rastros[clave] || [], u = r[r.length - 1];
@@ -1065,14 +1084,47 @@
     if (!capaRastro) return;
     capaRastro.clearLayers();
     if (id) pedirPista(id);
-    var base = id && pistas[id] ? pistas[id].puntos : [], ult = base.length ? base[base.length - 1].t : 0;
-    var pts = base.concat((rastros[clave] || []).filter(function (p) { return p.t > ult; }));
+    var esFlota = N.FLOTA.some(function (a) { return a.matricula === clave; });
+    var cFB = (esFlota ? String(clave).replace(/\W/g, "") : String(clave)).replace(/[.#$\/\[\]]/g, "_");
+    pedirRastroFB(cFB);
+    // Se unen: recorrido completo de FR24 + recorrido guardado en Firebase + señales recibidas en la app
+    var todos = [].concat(id && pistas[id] ? pistas[id].puntos : [], rastrosFB[cFB] ? rastrosFB[cFB].puntos : [], rastros[clave] || []);
+    todos.sort(function (a, b) { return a.t - b.t; });
+    var pts = [];
+    todos.forEach(function (q) { var u = pts[pts.length - 1]; if (!u || q.t - u.t > 2000) pts.push(q); });
     if (actual) pts = pts.concat([{ lat: actual.lat, lon: actual.lon, alt: altActual != null ? altActual : (pts.length ? pts[pts.length - 1].alt : 0) }]);
     if (pts.length > 1) L.polyline(pts.map(function (q) { return [q.lat, q.lon]; }), { color: "#0b0f14", weight: 6.5, opacity: .55, interactive: false }).addTo(capaRastro);
     for (var i = 1; i < pts.length; i++) {
       L.polyline([[pts[i - 1].lat, pts[i - 1].lon], [pts[i].lat, pts[i].lon]], { color: colorAlt(pts[i].alt), weight: 3.5, opacity: .95, interactive: false }).addTo(capaRastro);
     }
   }
+
+  var FR24_SEL_MS = 15000, fr24SelPausa = 0, fr24SelMs = 0;
+  function objetivoSeleccionado() {
+    var m = null;
+    if (milAbierto) (adsb.militares || []).forEach(function (x) { if ((x.hex || x.id) === milAbierto) m = x; });
+    if (!m && seleccion) (adsb.aeronaves || []).forEach(function (x) { if (x.matricula === seleccion) m = x; });
+    var id = m ? fr24IdDe(m) : null;
+    return id && typeof m.lat === "number" ? { m: m, id: id } : null;
+  }
+  function refrescarSeleccionFR24() {
+    var o = objetivoSeleccionado();
+    if (!o || !tokenFR24() || Date.now() < fr24SelPausa || Date.now() - fr24SelMs < FR24_SEL_MS - 500) return;
+    fr24SelMs = Date.now();
+    var b = [(o.m.lat + .7).toFixed(3), (o.m.lat - .7).toFixed(3), (o.m.lon - .7).toFixed(3), (o.m.lon + .7).toFixed(3)].join(",");
+    fetch("https://fr24api.flightradar24.com/api/live/flight-positions/light?bounds=" + b + "&aircraft=AN32,AC90,AC95,B350,BE20,BE9L,C208,C212",
+      { headers: { Authorization: "Bearer " + tokenFR24(), "Accept-Version": "v1", Accept: "application/json" }, cache: "no-store" })
+      .then(function (r) { if (r.status === 429) { fr24SelPausa = Date.now() + 60000; return null; } return r.ok ? r.json() : null; })
+      .then(function (j) {
+        var f = j && (j.data || []).filter(function (x) { return x.fr24_id === o.id; })[0];
+        if (!f) return;
+        var t = f.timestamp ? Date.parse(f.timestamp) : Date.now(), tierra = (f.alt === 0 || f.alt == null) && (Number(f.gspeed) || 0) < 50;
+        Object.assign(o.m, { lat: f.lat, lon: f.lon, altitudFt: tierra ? 0 : f.alt, velocidadKt: f.gspeed, rumbo: f.track, enTierra: tierra, vistoMs: t, segundosDesdeContacto: 0 });
+        anotarRastro(o.m.matricula && seleccion ? o.m.matricula : (o.m.hex || o.m.id), f.lat, f.lon, tierra ? 0 : f.alt, t);
+        dibujarSoloMapa();
+      }).catch(function () {});
+  }
+  function dibujarSoloMapa() { if (iniciado && visible && mapa) dibujarMapa(situacion()); }
 
   function pintarBotonFR24() {
     var b = $("rtBtnFR24"); if (!b) return;
@@ -1123,8 +1175,26 @@
     });
   }
 
+  // Auto-actualización: si se publicó una versión nueva, la página se recarga sola
+  var VERSION_APP = "20261204f", versionRevisada = 0;
+  function revisarVersion() {
+    if (Date.now() - versionRevisada < 120000) return;
+    versionRevisada = Date.now();
+    fetch("version.json?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      if (!j || !j.v || j.v === VERSION_APP) return;
+      // Una vez por versión cada 10 min (evita bucles si la caché aún sirve la copia vieja);
+      // la URL nueva obliga al navegador a pedir index.html otra vez
+      var k = "BAAV1_RECARGA_" + j.v, previo = 0;
+      try { previo = Number(localStorage.getItem(k)) || 0; localStorage.setItem(k, String(Date.now())); } catch (e) {}
+      if (Date.now() - previo < 600000) return;
+      location.replace(location.pathname + "?v=" + encodeURIComponent(j.v) + location.hash);
+    }).catch(function () {});
+  }
+  setInterval(function () { if (document.visibilityState === "visible") revisarVersion(); }, 120000);
+  setTimeout(revisarVersion, 5000);
   // Al volver a la app (desde otra app o con la pantalla apagada) se actualiza de inmediato
   document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible") { versionRevisada = 0; revisarVersion(); }
     if (document.visibilityState !== "visible" || !visible || !iniciado) return;
     if (Date.now() - fr24.ms > 20000) fr24.ms = 0;
     sondearADSB();
@@ -1135,6 +1205,8 @@
     // ADS-B real (OpenSky vía GitHub Actions → Firebase): siempre, en cualquier modo
     sondearADSB();
     timerADSB = setInterval(function () { if (document.visibilityState === "visible") sondearADSB(); }, 20000);
+    // Movimiento continuo (cada 2 s) y refresco rápido de la aeronave tocada (FR24 cada 15 s)
+    timerMov = setInterval(function () { if (document.visibilityState === "visible") { dibujarSoloMapa(); refrescarSeleccionFR24(); } }, 2000);
     if (cfg.fuente !== "servidor") return;
     sondear();
     timerSondeo = setInterval(function () { if (document.visibilityState === "visible") sondear(); }, Math.max(10, cfg.intervalo) * 1000);
@@ -1142,6 +1214,7 @@
   function detenerSondeo() {
     if (timerSondeo) { clearInterval(timerSondeo); timerSondeo = null; }
     if (timerADSB) { clearInterval(timerADSB); timerADSB = null; }
+    if (timerMov) { clearInterval(timerMov); timerMov = null; }
   }
 
   // ---------------------------------------------------------------
