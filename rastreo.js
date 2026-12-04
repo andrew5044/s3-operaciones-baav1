@@ -372,7 +372,30 @@
       '<path fill="' + (m.enTierra ? "#b8bec6" : COLOR_MIL) + '" stroke="#0b0f14" stroke-width=".8" d="M12 1.5c.8 0 1.4 1 1.4 2.4v5.3l7.6 4.4v2.1l-7.6-2.3v4.9l2.3 1.7v1.6L12 20.6l-3.7 1v-1.6l2.3-1.7v-4.9l-7.6 2.3v-2.1l7.6-4.4V3.9c0-1.4.6-2.4 1.4-2.4z"/></svg>';
     return L.divIcon({ html: svg, className: "", iconSize: [24, 24], iconAnchor: [12, 12], popupAnchor: [0, -10] });
   }
-  function nombreMil(m) { return m.callsign || m.matricula || ("MIL " + m.hex); }
+  // Tipo ICAO de Flightradar24 → tipo interno de la flota
+  var TIPO_ICAO = { B350: "B-350", BE20: "B-200", BE9L: "C-90", AC90: "TC-690", AC95: "TC-690", C208: "C-208B", AN32: "AN-32", C212: "C-212" };
+  /**
+   * Para una aeronave anónima de Flightradar24 (sin hex ni matrícula), sugiere cuál de la flota
+   * PODRÍA ser: solo si hay exactamente UN avión de ese tipo en vuelo (según mensajes del grupo o
+   * su última señal ADS-B en vuelo de los últimos 90 min) que no esté ya ubicado por ADS-B en vivo,
+   * y solo si no hay otra anónima del mismo tipo. Nunca se presenta como confirmado.
+   */
+  function probableFlota(m, anonimasPorTipo) {
+    var tipo = TIPO_ICAO[String(m.tipo || "").toUpperCase()];
+    if (m.hex || !tipo || anonimasPorTipo[tipo] !== 1) return null;
+    var cand = N.FLOTA.filter(function (a) {
+      if (a.tipo !== tipo || adsbVigente(a)) return false;
+      var v = estado.vuelos[a.matricula];
+      if (v && v.estado === "EN_VUELO") return true;
+      var u = adsbUltimo(a);
+      return !!(u && !u.dato.enTierra && u.edadMin <= 90);
+    });
+    return cand.length === 1 ? cand[0].matricula : null;
+  }
+  function nombreMil(m) {
+    if (m.probable) return "¿" + m.probable + "?";
+    return m.callsign || m.matricula || (m.hex ? "MIL " + m.hex : (m.tipo || "?") + " · sin identificar");
+  }
   function popupMil(m) {
     var edad = Math.max(0, Math.round((Date.now() - (m.vistoMs || Date.now())) / 60000));
     return '<div style="font-weight:900;font-size:14px;">' + esc(nombreMil(m)) + (m.tipo ? ' <span style="font-weight:600;font-size:11px;opacity:.75;">' + esc(m.tipo) + '</span>' : '') + '</div>' +
@@ -381,18 +404,27 @@
       (m.operador ? '<div>Operador: <b>' + esc(m.operador) + '</b></div>' : '') +
       '<div>' + (m.enTierra ? 'En tierra' : 'Altitud: <b>' + (m.altitudFt != null ? m.altitudFt.toLocaleString("es-CO") + ' ft' : '—') + '</b>') +
         ' · Velocidad: <b>' + (m.velocidadKt != null ? m.velocidadKt + ' kt' : '—') + '</b></div>' +
-      '<div style="font-size:10.5px;opacity:.7;margin-top:4px;">Hex ' + esc(m.hex) + (m.squawk ? ' · squawk ' + esc(m.squawk) : '') + ' · ' + esc(m.motivo || "") + ' · ' + esc(m.fuente || "") + ' · hace ' + edad + ' min</div>' +
+      (m.probable ? '<div style="color:#ffd43b;margin-top:4px;">Probablemente <b>' + esc(m.probable) + '</b>: es el único ' + esc(TIPO_ICAO[String(m.tipo).toUpperCase()] || m.tipo) + ' de la flota en vuelo según los mensajes o su última señal. <b>No confirmado</b>: Flightradar24 oculta su identidad.</div>' : '') +
+      '<div style="font-size:10.5px;opacity:.7;margin-top:4px;">Hex ' + esc(m.hex || "oculto") + (m.squawk && m.squawk !== "0" ? ' · squawk ' + esc(m.squawk) : '') + ' · ' + esc(m.motivo || "") + ' · ' + esc(m.fuente || "") + ' · hace ' + edad + ' min</div>' +
       '<div style="font-size:10.5px;opacity:.7;">No es de la flota BAAV1.</div>';
   }
+  var milAbierto = null, redibujandoMil = false;   // ventana abierta: se conserva entre redibujos
   function dibujarMilitares() {
     if (!capaMil) return;
-    capaMil.clearLayers();
+    redibujandoMil = true; capaMil.clearLayers(); redibujandoMil = false;
+    var porTipo = {};
+    (adsb.militares || []).forEach(function (m) { var t = !m.hex && TIPO_ICAO[String(m.tipo || "").toUpperCase()]; if (t) porTipo[t] = (porTipo[t] || 0) + 1; });
     (adsb.militares || []).forEach(function (m) {
-      L.marker([m.lat, m.lon], { icon: iconoMil(m), zIndexOffset: 200 })
-        .bindTooltip(nombreMil(m) + (m.tipo ? " · " + m.tipo : ""), { permanent: true, direction: "right", offset: [10, 0], className: "rt-etq mil" })
+      m.probable = probableFlota(m, porTipo);
+      var clave = m.hex || m.id;
+      var mk = L.marker([m.lat, m.lon], { icon: iconoMil(m), zIndexOffset: 200 })
+        .bindTooltip(nombreMil(m) + (m.tipo && (m.hex || m.probable) ? " · " + m.tipo : ""), { permanent: true, direction: "right", offset: [10, 0], className: "rt-etq mil" })
         .bindPopup(popupMil(m), { maxWidth: 280, className: "rt-pop-mil" })
         .on("click", function (e) { L.DomEvent.stopPropagation(e); })
+        .on("popupopen", function () { milAbierto = clave; })
+        .on("popupclose", function () { if (!redibujandoMil && milAbierto === clave) milAbierto = null; })
         .addTo(capaMil);
+      if (milAbierto === clave) mk.openPopup();
     });
   }
 
