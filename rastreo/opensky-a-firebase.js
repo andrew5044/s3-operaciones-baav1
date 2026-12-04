@@ -66,6 +66,49 @@ async function leerUltimos() {
 // (OpenSky casi no tiene receptores en Colombia y la zona central deja fuera el norte).
 // Límite público: 1 consulta/s; aquí se hace 1 por ciclo.
 const URL_ADSBFI = "https://opendata.adsb.fi/api/v2/hex/" + N.HEX_AUTORIZADOS.join(",");
+// Aeronaves que adsb.fi marca como militares (todo el mundo); se dejan solo las de Colombia
+const URL_ADSBFI_MIL = "https://opendata.adsb.fi/api/v2/mil";
+
+// ---- Otros militares / Fuerza Pública (capa aparte de la flota) ----------------------
+// Criterio: marcada como militar por adsb.fi (dbFlags bit 1), o indicativo/matrícula de la
+// Fuerza Pública colombiana (FAC, EJC, ARC, PNC). Las de la flota autorizada se excluyen:
+// ya salen en su propia capa con su matrícula interna.
+const CAJA_COLOMBIA = { latMin: -4.5, latMax: 13.5, lonMin: -80, lonMax: -66.5 };
+const PREFIJO_FUERZA_PUBLICA = /^(FAC|EJC|ARC|PNC)[- ]?\d/i;
+const MIL_VIGENTE_MS = 15 * 60000;
+// "N" suelto es un relleno frecuente de los transpondedores militares, no un indicativo
+const limpio = v => { const t = String(v == null ? "" : v).trim(); return !t || /^N$/i.test(t) || N.esValorNulo(t) ? null : t; };
+const enColombia = (lat, lon) => typeof lat === "number" && typeof lon === "number" &&
+  lat >= CAJA_COLOMBIA.latMin && lat <= CAJA_COLOMBIA.latMax && lon >= CAJA_COLOMBIA.lonMin && lon <= CAJA_COLOMBIA.lonMax;
+
+/** Normaliza un registro de adsb.fi (formato readsb) o un vector de OpenSky. Devuelve null si no es militar. */
+function militarDe(crudo, fuente, ahora) {
+  let r = crudo;
+  if (Array.isArray(crudo)) {   // vector de estado de OpenSky
+    r = { hex: crudo[0], flight: crudo[1], lon: crudo[5], lat: crudo[6], alt_baro: crudo[8] ? "ground" : (crudo[7] != null ? crudo[7] * 3.28084 : null),
+          gs: crudo[9] != null ? crudo[9] * 1.94384 : null, track: crudo[10], squawk: crudo[14], seen: crudo[4] ? Math.max(0, ahora / 1000 - crudo[4]) : 0 };
+  }
+  const hex = N.hexNormalizado(r.hex);
+  if (!hex || N.esHexAutorizado(hex) || !enColombia(r.lat, r.lon)) return null;
+  const cs = limpio(r.flight), reg = limpio(r.r);
+  const marcada = (Number(r.dbFlags) & 1) === 1;
+  const prefijo = [cs, reg].some(v => v && PREFIJO_FUERZA_PUBLICA.test(v.replace(/\s+/g, "")));
+  if (!marcada && !prefijo) return null;
+  // Una flota con otro hex pero indicativo EJC de la lista ya la toma filtrarADSB: no se duplica
+  if (N.filtrarADSB([r], fuente).aeronaves.length) return null;
+  const enTierra = r.alt_baro === "ground";
+  const visto = ahora - (Number(r.seen_pos ?? r.seen) || 0) * 1000;
+  return {
+    hex: hex.toUpperCase(), callsign: cs, matricula: reg, tipo: limpio(r.t), descripcion: limpio(r.desc), operador: limpio(r.ownOp),
+    lat: r.lat, lon: r.lon, enTierra,
+    altitudFt: enTierra ? 0 : (typeof r.alt_baro === "number" ? Math.round(r.alt_baro) : null),
+    velocidadKt: typeof r.gs === "number" ? Math.round(r.gs) : null,
+    rumbo: typeof r.track === "number" ? r.track : null,
+    squawk: limpio(r.squawk), vistoMs: visto, fuente,
+    motivo: marcada ? "militar (adsb.fi)" : "indicativo Fuerza Pública"
+  };
+}
+const militares = {};   // por hex, se conserva 15 min tras la última señal
 
 async function consultarOpenSky() {
   const t = await obtenerToken();
@@ -81,7 +124,7 @@ async function consultarOpenSky() {
   const j = await r.json();
   const estados = j.states || [];
   const { aeronaves, descartadas } = N.filtrarADSB(estados, "OpenSky Network");
-  return { ok: true, esperaExtra: 0, aeronaves, descartadas, total: estados.length, zona: pais ? "Colombia" : "zona central", restantes: restantes ? Number(restantes) : null };
+  return { ok: true, esperaExtra: 0, aeronaves, descartadas, estados, total: estados.length, zona: pais ? "Colombia" : "zona central", restantes: restantes ? Number(restantes) : null };
 }
 
 async function consultarAdsbFi() {
@@ -93,13 +136,27 @@ async function consultarAdsbFi() {
   return { ok: true, aeronaves, descartadas, total: lista.length };
 }
 
+async function consultarAdsbFiMil() {
+  await dormir(1100);   // límite público de adsb.fi: 1 consulta por segundo
+  const r = await fetch(URL_ADSBFI_MIL, { headers: { "User-Agent": "s3-baav1-radar", "Accept": "application/json" } });
+  if (!r.ok) { log("adsb.fi /mil respondió", r.status); return []; }
+  const j = await r.json();
+  return j.ac || j.aircraft || [];
+}
+
 async function ciclo(ultimos) {
   const ahora = Date.now();
   // Cada fuente por separado: si una falla o llega a su límite, la otra sigue alimentando el radar
-  const [os, fi] = await Promise.all([
+  const [os, fi, mil] = await Promise.all([
     consultarOpenSky().catch(e => { log("OpenSky error:", e.message); return { ok: false, esperaExtra: 30000 }; }),
-    consultarAdsbFi().catch(e => { log("adsb.fi error:", e.message); return { ok: false }; })
+    consultarAdsbFi().catch(e => { log("adsb.fi error:", e.message); return { ok: false }; }),
+    consultarAdsbFiMil().catch(e => { log("adsb.fi /mil error:", e.message); return []; })
   ]);
+  // Otros militares: adsb.fi /mil + vectores de OpenSky con indicativo de la Fuerza Pública
+  [].concat(mil.map(x => militarDe(x, "adsb.fi", ahora)), (os.ok ? os.estados : []).map(x => militarDe(x, "OpenSky Network", ahora)))
+    .filter(Boolean)
+    .forEach(m => { if (!militares[m.hex] || m.vistoMs >= militares[m.hex].vistoMs) militares[m.hex] = m; });
+  Object.keys(militares).forEach(h => { if (ahora - militares[h].vistoMs > MIL_VIGENTE_MS) delete militares[h]; });
   if (!os.ok && !fi.ok) return { esperaExtra: os.esperaExtra || 30000 };
 
   // Une las dos fuentes: por matrícula gana la posición más reciente
@@ -126,15 +183,18 @@ async function ciclo(ultimos) {
     conCuenta: CON_CUENTA,
     creditosRestantes: os.ok ? os.restantes : null,
     adsbfi: fi.ok ? { flota: fi.aeronaves.length, total: fi.total } : null,
+    militares: Object.values(militares),
     aeronaves: vivos,
     ultimos
   };
   const w = await fetch(FIREBASE + "/radar_adsb.json", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos) });
   const nombres = l => l.map(a => a.matricula + (a.hexDistinto ? "*" : "")).join(", ") || "ninguna";
   log(`adsb.fi ${fi.ok ? "flota " + fi.aeronaves.length + " (" + nombres(fi.aeronaves) + ")" : "sin datos"} · ` +
-      `OpenSky ${os.ok ? (os.zona === "Colombia" ? "PAÍS " : "CENTRAL ") + os.total + " aeronaves · flota " + os.aeronaves.length + " (" + nombres(os.aeronaves) + ") · créditos " + (os.restantes ?? "?") : "sin datos"} · Firebase ${w.status}`);
+      `militares ${Object.keys(militares).length} · OpenSky ${os.ok ? (os.zona === "Colombia" ? "PAÍS " : "CENTRAL ") + os.total + " aeronaves · flota " + os.aeronaves.length + " (" + nombres(os.aeronaves) + ") · créditos " + (os.restantes ?? "?") : "sin datos"} · Firebase ${w.status}`);
   return { esperaExtra: os.ok ? 0 : (os.esperaExtra || 0) };
 }
+
+if (process.env.SOLO_FUNCIONES) { module.exports = { militarDe }; return; }
 
 (async () => {
   const inicio = Date.now();

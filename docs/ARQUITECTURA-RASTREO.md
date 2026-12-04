@@ -263,6 +263,8 @@ Fuentes ADS-B (en orden)            Worker /api/adsb                      App (R
 
 > **3-dic-2026 · adsb.fi en GitHub Actions.** El proceso `rastreo/opensky-a-firebase.js` consulta en cada ciclo, además de OpenSky, `opendata.adsb.fi/api/v2/hex/<ICAO24 de la flota>`. adsb.fi es una red comunitaria **sin censura LADD/militar**, y la búsqueda por hex cubre todo el país sin depender de la zona de OpenSky. Ese día, el EJC-1108 (0ACA88) que Flightradar24 mostraba como «N/A» cerca de Sucre lo tenía adsb.fi con indicativo `EJC1108`, y OpenSky no (además, la zona central de OpenSky deja fuera el norte). Cada fuente se consulta por separado: si una falla, la otra sigue. Por matrícula gana la posición más reciente.
 
+> **4-dic-2026 · Capa «Otros militares».** El proceso también guarda en `radar_adsb.militares` las aeronaves sobre Colombia que adsb.fi marca como militares (`/api/v2/mil`, bit 1 de `dbFlags`) o cuyo indicativo o matrícula es de la Fuerza Pública (`FAC`, `EJC`, `ARC`, `PNC`, también en los vectores de OpenSky). La flota autorizada se excluye porque tiene su propia capa. Cada aeronave se conserva 15 min tras su última señal. En la app aparece en verde, con etiqueta fija y una ventana de detalles, y se activa o desactiva desde el menú de capas (*Otros militares*). El tráfico civil nunca se muestra.
+
 ### 11.5 Unidad e indicativo
 En `rastreo/flota-autorizada.json`, llena `unidad` (escuadrón o unidad) y `callsign` (indicativo de radio) para cada aeronave. Luego ejecuta `python3 rastreo/construir.py`. Con esos datos:
 - La ficha muestra la unidad y el indicativo reales.

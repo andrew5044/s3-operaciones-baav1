@@ -32,7 +32,7 @@
   var cfg = leer(LS_CFG, null) || { fuente: "local", url: "", tokenLectura: "", tokenIngesta: "", intervalo: 20 };
   if (cfg.fuente !== "servidor") cfg.fuente = "local";
   var estado = cfg.fuente === "local" ? (leer(LS_LOCAL, null) || N.estadoVacio()) : (leer(LS_CACHE, null) || N.estadoVacio());
-  var mapa = null, capaDeptos = null, capaAeros = null, capaVuelos = null, deptos = null;
+  var mapa = null, capaDeptos = null, capaAeros = null, capaVuelos = null, capaMil = null, deptos = null;
   var iniciado = false, visible = false, timerRender = null, timerSondeo = null;
   var panel = "aeronaves", seleccion = null, ultimoSondeo = 0, errorServidor = "";
   // ADS-B en vivo (ya filtrado y enriquecido por N.filtrarADSB)
@@ -124,6 +124,8 @@
       ".rt-etq{background:rgba(255,212,59,.88)!important;border:none!important;color:#111!important;font-weight:800;font-size:11.5px;padding:1px 6px!important;border-radius:5px!important;box-shadow:0 1px 3px rgba(0,0,0,.5)!important;}" +
       ".rt-etq.est{background:rgba(255,255,255,.82)!important;color:#333!important;}" +
       ".rt-etq.sel{background:#ff5a36!important;color:#fff!important;}" +
+      ".rt-etq.mil{background:rgba(126,224,129,.9)!important;color:#0b0f14!important;}" +
+      ".rt-pop-mil .leaflet-popup-content-wrapper,.rt-pop-mil .leaflet-popup-tip{background:#2a2c30;color:#fff;}.rt-pop-mil .leaflet-popup-content{margin:10px 12px;font-size:12px;line-height:1.45;}" +
       ".rt-etq.aero{background:rgba(20,22,26,.82)!important;color:#fff!important;font-weight:700;font-size:10.5px;}" +
       ".rt-etq:before{display:none!important;}" +
       "#rtMapa .leaflet-control-attribution{background:rgba(0,0,0,.55)!important;color:#bbb!important;font-size:9px!important;}#rtMapa .leaflet-control-attribution a{color:#ddd!important;}" +
@@ -258,6 +260,8 @@
     mapa.on("zoomend", etiquetasAeros);
     setTimeout(etiquetasAeros, 50);
 
+    capaMil = L.layerGroup();
+    if (cfg.verMil !== false) capaMil.addTo(mapa);
     capaVuelos = L.layerGroup().addTo(mapa);
     mapa.on("click", function () { if (seleccion) { seleccion = null; pintarFicha(); render(); } $("rtResultados").className = "rt-resultados"; });
     mapa.on("dragstart", function () { if (seguir) { seguir = false; pintarFicha(); } });
@@ -358,9 +362,44 @@
     return null;
   }
 
+  // ---------------------------------------------------------------
+  // Otros militares / Fuerza Pública (sin matrícula en las redes comerciales)
+  // Los escribe el proceso de GitHub Actions en radar_adsb.militares
+  // ---------------------------------------------------------------
+  var COLOR_MIL = "#7ee081";
+  function iconoMil(m) {
+    var svg = '<svg width="24" height="24" viewBox="0 0 24 24" style="transform:rotate(' + Math.round(m.rumbo || 0) + 'deg)">' +
+      '<path fill="' + (m.enTierra ? "#b8bec6" : COLOR_MIL) + '" stroke="#0b0f14" stroke-width=".8" d="M12 1.5c.8 0 1.4 1 1.4 2.4v5.3l7.6 4.4v2.1l-7.6-2.3v4.9l2.3 1.7v1.6L12 20.6l-3.7 1v-1.6l2.3-1.7v-4.9l-7.6 2.3v-2.1l7.6-4.4V3.9c0-1.4.6-2.4 1.4-2.4z"/></svg>';
+    return L.divIcon({ html: svg, className: "", iconSize: [24, 24], iconAnchor: [12, 12], popupAnchor: [0, -10] });
+  }
+  function nombreMil(m) { return m.callsign || m.matricula || ("MIL " + m.hex); }
+  function popupMil(m) {
+    var edad = Math.max(0, Math.round((Date.now() - (m.vistoMs || Date.now())) / 60000));
+    return '<div style="font-weight:900;font-size:14px;">' + esc(nombreMil(m)) + (m.tipo ? ' <span style="font-weight:600;font-size:11px;opacity:.75;">' + esc(m.tipo) + '</span>' : '') + '</div>' +
+      (m.descripcion ? '<div>' + esc(m.descripcion) + '</div>' : '') +
+      '<div>Matrícula: <b>' + esc(m.matricula || "N/A") + '</b> · Indicativo: <b>' + esc(m.callsign || "N/A") + '</b></div>' +
+      (m.operador ? '<div>Operador: <b>' + esc(m.operador) + '</b></div>' : '') +
+      '<div>' + (m.enTierra ? 'En tierra' : 'Altitud: <b>' + (m.altitudFt != null ? m.altitudFt.toLocaleString("es-CO") + ' ft' : '—') + '</b>') +
+        ' · Velocidad: <b>' + (m.velocidadKt != null ? m.velocidadKt + ' kt' : '—') + '</b></div>' +
+      '<div style="font-size:10.5px;opacity:.7;margin-top:4px;">Hex ' + esc(m.hex) + (m.squawk ? ' · squawk ' + esc(m.squawk) : '') + ' · ' + esc(m.motivo || "") + ' · ' + esc(m.fuente || "") + ' · hace ' + edad + ' min</div>' +
+      '<div style="font-size:10.5px;opacity:.7;">No es de la flota BAAV1.</div>';
+  }
+  function dibujarMilitares() {
+    if (!capaMil) return;
+    capaMil.clearLayers();
+    (adsb.militares || []).forEach(function (m) {
+      L.marker([m.lat, m.lon], { icon: iconoMil(m), zIndexOffset: 200 })
+        .bindTooltip(nombreMil(m) + (m.tipo ? " · " + m.tipo : ""), { permanent: true, direction: "right", offset: [10, 0], className: "rt-etq mil" })
+        .bindPopup(popupMil(m), { maxWidth: 280, className: "rt-pop-mil" })
+        .on("click", function (e) { L.DomEvent.stopPropagation(e); })
+        .addTo(capaMil);
+    });
+  }
+
   function dibujarMapa(lista) {
     if (!mapa) return;
     capaVuelos.clearLayers();
+    dibujarMilitares();
     var enTierraPorAero = {};
     lista.forEach(function (s) {
       if (s.clase === "sin") return;
@@ -598,12 +637,14 @@
     var actual = cfg.mapaBase || "satelite";
     c.innerHTML = Object.keys(BASES_MAPA).map(function (k) { return '<button data-b="' + k + '" class="' + (k === actual ? "on" : "") + '">' + BASES_MAPA[k].n + '</button>'; }).join("") +
       '<hr><button data-t="deptos" class="' + (mapa && mapa.hasLayer(capaDeptos) ? "on" : "") + '">Límites de departamentos</button>' +
-      '<button data-t="aeros" class="' + (mapa && mapa.hasLayer(capaAeros) ? "on" : "") + '">Aeródromos</button>';
+      '<button data-t="aeros" class="' + (mapa && mapa.hasLayer(capaAeros) ? "on" : "") + '">Aeródromos</button>' +
+      '<button data-t="mil" class="' + (mapa && mapa.hasLayer(capaMil) ? "on" : "") + '">Otros militares (' + ((adsb.militares || []).length) + ')</button>';
     c.onclick = function (e) {
       var b = e.target.closest("button"); if (!b || !mapa) return;
       if (b.getAttribute("data-b")) ponerBase(b.getAttribute("data-b"));
       if (b.getAttribute("data-t") === "deptos") { if (mapa.hasLayer(capaDeptos)) mapa.removeLayer(capaDeptos); else capaDeptos.addTo(mapa); cfg.verDeptos = mapa.hasLayer(capaDeptos); guardar(LS_CFG, cfg); }
       if (b.getAttribute("data-t") === "aeros") { if (mapa.hasLayer(capaAeros)) mapa.removeLayer(capaAeros); else capaAeros.addTo(mapa); }
+      if (b.getAttribute("data-t") === "mil") { if (mapa.hasLayer(capaMil)) mapa.removeLayer(capaMil); else capaMil.addTo(mapa); cfg.verMil = mapa.hasLayer(capaMil); guardar(LS_CFG, cfg); }
       pintarCapas();
     };
   }
@@ -869,7 +910,12 @@
       remapear(u); var clave = String(u.matricula).replace(/\W/g, "");
       if (!ultimos[clave] || (ultimos[clave].vistoMs || 0) < (u.vistoMs || 0)) ultimos[clave] = u;
     });
-    return { aeronaves: validas, ultimos: ultimos, descartadas: (j.descartadas || 0) + (recibidas.length - validas.length), totalRegion: j.totalRegion || 0,
+    // Otros militares: nunca de la flota (esa va en su capa), solo con posición sobre Colombia
+    var militares = (Array.isArray(j.militares) ? j.militares : []).filter(function (m) {
+      return m && typeof m.lat === "number" && typeof m.lon === "number" && !N.esHexAutorizado(m.hex) &&
+        m.lat >= -4.5 && m.lat <= 13.5 && m.lon >= -80 && m.lon <= -66.5 && Date.now() - (m.vistoMs || 0) < 20 * 60000;
+    });
+    return { aeronaves: validas, ultimos: ultimos, militares: militares, descartadas: (j.descartadas || 0) + (recibidas.length - validas.length), totalRegion: j.totalRegion || 0,
       fuente: j.fuente || fuentePorDefecto, consultado: j.consultadoMs || Date.now(), error: "", fallos: j.fallos || [], conCuenta: !!j.conCuenta };
   }
 
