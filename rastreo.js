@@ -234,7 +234,7 @@
   }
 
   function crearMapa() {
-    mapa = L.map("rtMapa", { zoomControl: true, attributionControl: true, maxBounds: [[-8, -88], [17, -60]], minZoom: 5, maxZoom: 18 }).setView([4.6, -74.1], 6);
+    mapa = L.map("rtMapa", { fadeAnimation: false, zoomControl: true, attributionControl: true, maxBounds: [[-8, -88], [17, -60]], minZoom: 5, maxZoom: 18 }).setView([4.6, -74.1], 6);
     ponerBase(cfg.mapaBase || "satelite");
 
     capaDeptos = L.layerGroup();
@@ -387,11 +387,35 @@
   // 2) Asignación manual desde la ventana de la aeronave, compartida en Firebase por vuelo (fr24_id).
   var FIREBASE_ASIG = "https://baav1-d1225-default-rtdb.firebaseio.com/radar_asignaciones";
   var asignaciones = {}, asigMs = 0;
+  // Última posición de la flota vista solo por FR24 (ocultas/asignadas): el proceso automático no la
+  // conoce, así que la app la guarda para que, al perder la señal, quede en el mapa con su hora.
+  var FIREBASE_ULT_FR24 = "https://baav1-d1225-default-rtdb.firebaseio.com/radar_fr24_ultimos";
+  var ultFR24 = {}, ultFR24Escrito = {};
   function cargarAsignaciones(forzar) {
     if (!forzar && Date.now() - asigMs < 15000) return Promise.resolve(asignaciones);
     asigMs = Date.now();
+    fetch(FIREBASE_ULT_FR24 + ".json?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) { if (j && typeof j === "object") Object.keys(j).forEach(function (c) { if (!ultFR24[c] || (j[c].vistoMs || 0) > (ultFR24[c].vistoMs || 0)) ultFR24[c] = j[c]; }); }).catch(function () {});
     return fetch(FIREBASE_ASIG + ".json?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; })
       .then(function (j) { asignaciones = j && typeof j === "object" ? j : {}; return asignaciones; }).catch(function () { return asignaciones; });
+  }
+  function guardarUltimasFR24(base) {
+    if (!base) return;
+    (base.aeronaves || []).forEach(function (x) {
+      if (x.fuente !== "Flightradar24" || !x.vistoMs || typeof x.lat !== "number") return;
+      var c = String(x.matricula).replace(/\W/g, "");
+      if (ultFR24[c] && (ultFR24[c].vistoMs || 0) >= x.vistoMs) return;
+      ultFR24[c] = JSON.parse(JSON.stringify(x));
+      if (Date.now() - (ultFR24Escrito[c] || 0) > 30000) {   // como máximo una escritura cada 30 s por aeronave
+        ultFR24Escrito[c] = Date.now();
+        fetch(FIREBASE_ULT_FR24 + "/" + encodeURIComponent(c) + ".json", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ultFR24[c]) }).catch(function () {});
+      }
+    });
+    Object.keys(ultFR24).forEach(function (c) {
+      var u = ultFR24[c];
+      if (!u || Date.now() - (u.vistoMs || 0) > 2 * 3600000 || !N.esRegistroAutorizado(u)) return;
+      if (!base.ultimos[c] || (base.ultimos[c].vistoMs || 0) < u.vistoMs) base.ultimos[c] = u;
+    });
   }
   function flotaPorTexto(t) {
     var d = String(t || "").replace(/\D/g, "");
@@ -1236,7 +1260,7 @@
     return Promise.all(pedidos.map(function (p) { return p.catch(function (e) { return { error: e.message }; }); })).then(function (res) {
       var base = res[0], dFR = res[1] && !res[1].error ? res[1] : null;
       if (dFR) base = unirFR24(base && !base.error ? base : null, dFR);
-      if (base && !base.error) identificarAnonimos(base);
+      if (base && !base.error) { identificarAnonimos(base); guardarUltimasFR24(base); }
       if (!base || base.error) { adsb.error = base && base.error ? base.error : "sin datos todavía"; if (panel === "adsb") pintarPanel(); return; }
       if (res[3] && res[3].aeronaves) {   // el servidor propio (receptor) complementa: gana el dato más reciente por aeronave
         res[3].aeronaves.forEach(function (x) {
@@ -1255,7 +1279,7 @@
   }
 
   // Auto-actualización: si se publicó una versión nueva, la página se recarga sola
-  var VERSION_APP = "20261204g", versionRevisada = 0;
+  var VERSION_APP = "20261204h", versionRevisada = 0;
   function revisarVersion() {
     if (Date.now() - versionRevisada < 120000) return;
     versionRevisada = Date.now();
