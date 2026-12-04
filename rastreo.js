@@ -509,7 +509,7 @@
     var alt = x ? (x.enTierra ? "0 ft" : (x.altitudFt !== null ? x.altitudFt.toLocaleString("es-CO") + " ft" : "—")) : (v && v.estado === "EN_TIERRA" ? "0 ft" : "—");
     var vel = x && x.velocidadKt !== null ? Math.round(x.velocidadKt) + " kts" : (v && v.estado === "EN_TIERRA" ? "0 kts" : (a && N.VELOCIDAD_KT[a.tipo] ? "≈ " + N.VELOCIDAD_KT[a.tipo] + " kts" : "—"));
     var fuente = esUltimo ? '<span class="rt-f-fuente" style="background:#b8bec6;color:#111;">ÚLTIMA SEÑAL HACE ' + (s.ultimo.edadMin < 60 ? s.ultimo.edadMin + " MIN" : Math.round(s.ultimo.edadMin / 60) + " H") + '</span>'
-      : x ? '<span class="rt-f-fuente" style="background:#ffd43b;color:#111;">ADS-B EN VIVO</span>' : '<span class="rt-f-fuente" style="background:#5b5f66;color:#fff;">ESTIMADA · MENSAJES</span>';
+      : x ? '<span class="rt-f-fuente" style="background:#ffd43b;color:#111;">' + (/Flightradar24/.test(x.fuente || "") ? "FLIGHTRADAR24 EN VIVO" : "ADS-B EN VIVO") + '</span>' : '<span class="rt-f-fuente" style="background:#5b5f66;color:#fff;">ESTIMADA · MENSAJES</span>';
 
     f.innerHTML =
       '<div class="rt-f-cab">' +
@@ -721,7 +721,8 @@
       '<div class="rt-kpi"><b style="color:' + (c.atraso ? "#fbbf24" : "#9aabc6") + ';">' + c.atraso + '</b><span>ETA vencida</span></div>' +
       '<div class="rt-kpi"><b style="color:' + (c.vivo ? "#ffd43b" : "#9aabc6") + ';">' + c.vivo + '</b><span>ADS-B en vivo</span></div>';
     var chip = $("rtChipVivo");
-    if (chip) chip.innerHTML = '<i style="background:' + (c.vivo ? "#ffd43b" : "#5b5f66") + '"></i>' + c.vivo + ' ADS-B' + (c.est ? ' · ' + c.est + ' ≈' : '');
+    if (chip) chip.innerHTML = '<i style="background:' + (c.vivo ? "#ffd43b" : "#5b5f66") + '"></i>' + c.vivo + ' ADS-B' + (c.est ? ' · ' + c.est + ' ≈' : '') +
+      (tokenFR24() ? ' · <span style="color:' + (fr24.error ? '#ff6b6b' : '#7ee081') + ';">FR24 ' + (fr24.error ? '⚠' : fr24.datos ? (fr24.datos.aeronaves.length + fr24.datos.militares.length) + ' ' + hhmm(fr24.datos.consultado) : '…') + '</span>' : '');
     if ($("rtPieVuelo")) $("rtPieVuelo").textContent = c.vuelo;
     if ($("rtPieTierra")) $("rtPieTierra").textContent = c.tierra;
   }
