@@ -1,4 +1,4 @@
-name: Radar ADS-B (adsb.fi + OpenSky → Firebase)
+name: Radar ADS-B (Flightradar24 + adsb.fi + OpenSky → Firebase)
 
 # Mantiene el radar alimentado con datos ADS-B reales de adsb.fi (sin censura,
 # búsqueda por los ICAO24 de la flota) y OpenSky Network.
@@ -30,4 +30,5 @@ jobs:
         env:
           OPENSKY_CLIENT_ID: ${{ secrets.OPENSKY_CLIENT_ID }}
           OPENSKY_CLIENT_SECRET: ${{ secrets.OPENSKY_CLIENT_SECRET }}
+          FR24_API_TOKEN: ${{ secrets.FR24_API_TOKEN }}
         run: node rastreo/opensky-a-firebase.js

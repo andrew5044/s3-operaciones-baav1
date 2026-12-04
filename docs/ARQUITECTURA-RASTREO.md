@@ -265,6 +265,8 @@ Fuentes ADS-B (en orden)            Worker /api/adsb                      App (R
 
 > **4-dic-2026 · Capa «Otros militares».** El proceso también guarda en `radar_adsb.militares` las aeronaves sobre Colombia que adsb.fi marca como militares (`/api/v2/mil`, bit 1 de `dbFlags`) o cuyo indicativo o matrícula es de la Fuerza Pública (`FAC`, `EJC`, `ARC`, `PNC`, también en los vectores de OpenSky). La flota autorizada se excluye porque tiene su propia capa. Cada aeronave se conserva 15 min tras su última señal. En la app aparece en verde, con etiqueta fija y una ventana de detalles, y se activa o desactiva desde el menú de capas (*Otros militares*). El tráfico civil nunca se muestra.
 
+> **4-dic-2026 · Flightradar24 (de pago, opcional).** Con el secreto del repositorio `FR24_API_TOKEN` (token de **producción** de fr24api.flightradar24.com), el proceso consulta cada 5 min (`FR24_INTERVALO_MIN`) las posiciones en vivo de los tipos de la flota (`AN32, AC90, AC95, B350, BE20, BE9L, C208, C212`) sobre Colombia. Cada registro pasa por el mismo filtro estricto: si su `hex` está en `flota-autorizada.json`, se muestra con la matrícula interna aunque Flightradar24 la entregue como «N/A». Los que vienen sin matrícula y no son de la flota van a «Otros militares». Si el token es de pruebas (sandbox), la API devuelve vuelos ficticios fuera de Colombia: el proceso lo detecta, los descarta y lo marca en `radar_adsb.fr24.muestra`.
+
 ### 11.5 Unidad e indicativo
 En `rastreo/flota-autorizada.json`, llena `unidad` (escuadrón o unidad) y `callsign` (indicativo de radio) para cada aeronave. Luego ejecuta `python3 rastreo/construir.py`. Con esos datos:
 - La ficha muestra la unidad y el indicativo reales.
