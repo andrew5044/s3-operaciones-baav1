@@ -887,6 +887,7 @@
       '<div class="field" style="margin-bottom:10px;"><label class="lbl" for="rtUrl"><span>URL del servidor (Worker)</span></label><input id="rtUrl" class="inp" type="url" placeholder="https://rastreo-s3-baav1.SU-USUARIO.workers.dev" value="' + esc(cfg.url) + '"></div>' +
       '<div class="field" style="margin-bottom:10px;"><label class="lbl" for="rtTokL"><span>Clave de lectura (READ_TOKEN)</span></label><input id="rtTokL" class="inp" type="password" autocomplete="off" value="' + esc(cfg.tokenLectura) + '"></div>' +
       '<div class="field" style="margin-bottom:10px;"><label class="lbl" for="rtTokI"><span>Clave de envío (INGEST_TOKEN)</span></label><input id="rtTokI" class="inp" type="password" autocomplete="off" value="' + esc(cfg.tokenIngesta) + '"><div class="hint">Las claves se guardan solo en este dispositivo.</div></div>' +
+      '<div class="field" style="margin-bottom:10px;"><label class="lbl" for="rtFr24"><span>Token de Flightradar24 (API)</span></label><input id="rtFr24" class="inp" type="password" autocomplete="off" placeholder="Pega aquí el token de fr24api" value="' + esc(cfg.fr24Token || "") + '"><div class="hint">Se guarda solo en este dispositivo. Con él, el mapa consulta Flightradar24 cada minuto mientras la app está abierta.</div></div>' +
       '<div class="field" style="margin-bottom:10px;"><label class="lbl" for="rtInt"><span>Actualizar cada</span></label><select id="rtInt" class="inp">' +
         [10, 20, 30, 60].map(function (s) { return '<option value="' + s + '"' + (Number(cfg.intervalo) === s ? " selected" : "") + '>' + s + ' segundos</option>'; }).join("") + '</select></div>' +
       '<div style="display:flex;gap:8px;"><button class="btn btn-ok" id="rtGuardar">💾 Guardar y probar</button></div>';
@@ -900,8 +901,11 @@
       var url = $("rtUrl").value.trim();
       if (fuenteSel === "servidor" && !/^https:\/\/\S+$/i.test(url)) { aviso("La URL del servidor debe empezar por https://", "err"); return; }
       var cambioFuente = fuenteSel !== cfg.fuente;
-      cfg = { fuente: fuenteSel, url: url, tokenLectura: $("rtTokL").value.trim(), tokenIngesta: $("rtTokI").value.trim(), intervalo: Number($("rtInt").value) || 20 };
+      cfg = Object.assign({}, cfg, { fuente: fuenteSel, url: url, tokenLectura: $("rtTokL").value.trim(), tokenIngesta: $("rtTokI").value.trim(), intervalo: Number($("rtInt").value) || 20, fr24Token: $("rtFr24").value.replace(/^Bearer\s+/i, "").trim() });
       guardar(LS_CFG, cfg);
+      if (cfg.fr24Token) consultarFR24Nav(true).then(function (d) {
+        aviso("Flightradar24 conectado · flota " + d.aeronaves.length + " · sin identificar " + d.militares.length, "ok"); sondearADSB();
+      }).catch(function (e) { aviso(e.message, "err"); });
       if (cambioFuente) estado = cfg.fuente === "local" ? (leer(LS_LOCAL, null) || N.estadoVacio()) : (leer(LS_CACHE, null) || N.estadoVacio());
       if (cfg.fuente === "local") { programarSondeo(); aviso("Mensajes: solo los que pegues en este teléfono · ADS-B real: activo", "ok"); render(); return; }
       fetch(url.replace(/\/+$/, "") + "/salud").then(function (r) { return r.json(); }).then(function (j) {
@@ -951,18 +955,76 @@
       fuente: j.fuente || fuentePorDefecto, consultado: j.consultadoMs || Date.now(), error: "", fallos: j.fallos || [], conCuenta: !!j.conCuenta };
   }
 
+  // ---- Flightradar24 directo desde el navegador (la API permite CORS) ----
+  // El token vive solo en este dispositivo (Ajustes), nunca en el repositorio.
+  var FR24_URL = "https://fr24api.flightradar24.com/api/live/flight-positions/full?bounds=13.5,-4.5,-80,-66.5&aircraft=AN32,AC90,AC95,B350,BE20,BE9L,C208,C212";
+  var FR24_CADA_MS = 60000;
+  var fr24 = { ms: 0, datos: null, error: "" };
+  function limpioFR(v) { return N.esValorNulo(v) ? null : String(v).trim(); }
+  function consultarFR24Nav(forzar) {
+    if (!cfg.fr24Token) return Promise.resolve(null);
+    if (!forzar && Date.now() - fr24.ms < FR24_CADA_MS) return Promise.resolve(fr24.datos);
+    fr24.ms = Date.now();
+    return fetch(FR24_URL, { headers: { Authorization: "Bearer " + cfg.fr24Token, "Accept-Version": "v1", Accept: "application/json" }, cache: "no-store" }).then(function (r) {
+      if (r.status === 401 || r.status === 403) throw new Error("Flightradar24 rechazó el token");
+      if (r.status === 402 || r.status === 429) throw new Error("Flightradar24: sin créditos o límite de consultas");
+      if (!r.ok) throw new Error("Flightradar24 respondió " + r.status);
+      return r.json();
+    }).then(function (j) {
+      var ahora = Date.now();
+      var lista = (j.data || []).map(function (f) {
+        var ts = f.timestamp ? Date.parse(f.timestamp) : ahora, tierra = (f.alt === 0 || f.alt == null) && (Number(f.gspeed) || 0) < 50;
+        return { id: f.fr24_id, hex: f.hex, flight: f.callsign, r: f.reg, t: f.type, lat: f.lat, lon: f.lon, alt_baro: tierra ? "ground" : f.alt,
+          gs: f.gspeed, track: f.track, baro_rate: f.vspeed, squawk: f.squawk && Number(f.squawk) !== 0 ? String(f.squawk) : null, seen: Math.max(0, (ahora - ts) / 1000) };
+      }).filter(function (x) { return typeof x.lat === "number" && typeof x.lon === "number" && x.lat >= -4.5 && x.lat <= 13.5 && x.lon >= -80 && x.lon <= -66.5; });
+      var flota = N.filtrarADSB(lista, "Flightradar24").aeronaves;
+      flota.forEach(function (x) { if (!Array.isArray(x.reemplazados)) x.reemplazados = []; remapear(x); x.vistoMs = ahora - (x.segundosDesdeContacto || 0) * 1000; });
+      // Sin hex o sin matrícula y no es de la flota → capa verde (bloqueadas/militares)
+      var militares = lista.filter(function (x) {
+        return !N.esHexAutorizado(x.hex) && (!N.hexNormalizado(x.hex) || !limpioFR(x.r)) && !N.filtrarADSB([x], "Flightradar24").aeronaves.length;
+      }).map(function (x) {
+        var anon = !N.hexNormalizado(x.hex);
+        return { id: "FR24-" + (x.id || x.lat.toFixed(3) + "," + x.lon.toFixed(3)), hex: anon ? null : N.hexNormalizado(x.hex),
+          callsign: limpioFR(x.flight), matricula: limpioFR(x.r), tipo: limpioFR(x.t), lat: x.lat, lon: x.lon, enTierra: x.alt_baro === "ground",
+          altitudFt: x.alt_baro === "ground" ? 0 : (typeof x.alt_baro === "number" ? Math.round(x.alt_baro) : null),
+          velocidadKt: typeof x.gs === "number" ? Math.round(x.gs) : null, rumbo: typeof x.track === "number" ? x.track : null,
+          squawk: x.squawk, vistoMs: ahora - (x.seen || 0) * 1000, fuente: "Flightradar24",
+          motivo: anon ? "sin identificar (Flightradar24 oculta hex y matrícula)" : "sin matrícula (Flightradar24)" };
+      });
+      fr24.datos = { aeronaves: flota, militares: militares, consultado: ahora }; fr24.error = "";
+      return fr24.datos;
+    }).catch(function (e) { fr24.error = e.message; fr24.datos = null; throw e; });
+  }
+  function unirFR24(base, d) {
+    if (!d) return base;
+    if (!base) base = { aeronaves: [], ultimos: {}, militares: [], descartadas: 0, totalRegion: 0, fuente: "", consultado: d.consultado, error: "", fallos: [], conCuenta: false };
+    d.aeronaves.forEach(function (x) {   // por matrícula gana la señal más reciente
+      var i = -1; base.aeronaves.forEach(function (y, k) { if (y.matricula === x.matricula) i = k; });
+      if (i === -1) base.aeronaves.push(x);
+      else if ((base.aeronaves[i].segundosDesdeContacto || 0) > (x.segundosDesdeContacto || 0)) base.aeronaves[i] = x;
+      var c = String(x.matricula).replace(/\W/g, "");
+      if (!base.ultimos[c] || (base.ultimos[c].vistoMs || 0) <= x.vistoMs) base.ultimos[c] = x;
+    });
+    var ids = {}; base.militares.forEach(function (m) { ids[m.hex || m.id] = 1; });
+    d.militares.forEach(function (m) { if (!ids[m.hex || m.id]) base.militares.push(m); });
+    if (!/Flightradar24/.test(base.fuente || "")) base.fuente = base.fuente ? "Flightradar24 + " + base.fuente : "Flightradar24";
+    return base;
+  }
+
   function sondearADSB() {
     var pedidos = [fetch(FIREBASE_ADSB + "?t=" + Date.now(), { cache: "no-store" }).then(function (r) { if (!r.ok) throw new Error("Firebase " + r.status); return r.json(); })
-      .then(function (j) { return j ? aceptarADSB(j, "OpenSky Network") : null; })];
+      .then(function (j) { return j ? aceptarADSB(j, "OpenSky Network") : null; }),
+    consultarFR24Nav(false)];
     if (cfg.fuente === "servidor" && cfg.url) {
       var u = cfg.url.replace(/\/+$/, "") + "/api/adsb" + (cfg.tokenLectura ? "?token=" + encodeURIComponent(cfg.tokenLectura) : "");
       pedidos.push(fetch(u, { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { return j && j.aeronaves && j.aeronaves.length ? aceptarADSB(j, j.fuente) : null; }).catch(function () { return null; }));
     }
     return Promise.all(pedidos.map(function (p) { return p.catch(function (e) { return { error: e.message }; }); })).then(function (res) {
-      var base = res[0];
+      var base = res[0], dFR = res[1] && !res[1].error ? res[1] : null;
+      if (dFR) base = unirFR24(base && !base.error ? base : null, dFR);
       if (!base || base.error) { adsb.error = base && base.error ? base.error : "sin datos todavía"; if (panel === "adsb") pintarPanel(); return; }
-      if (res[1] && res[1].aeronaves) {   // el servidor propio (receptor) complementa: gana el dato más reciente por aeronave
-        res[1].aeronaves.forEach(function (x) {
+      if (res[2] && res[2].aeronaves) {   // el servidor propio (receptor) complementa: gana el dato más reciente por aeronave
+        res[2].aeronaves.forEach(function (x) {
           var i = base.aeronaves.map(function (y) { return y.matricula; }).indexOf(x.matricula);
           if (i === -1) base.aeronaves.push(x);
         });
