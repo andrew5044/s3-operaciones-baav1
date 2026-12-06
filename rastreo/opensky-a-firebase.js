@@ -127,6 +127,34 @@ function militarDe(crudo, fuente, ahora) {
 }
 const militares = {};   // por hex, se conserva 15 min tras la última señal
 
+// ---- Todo el tráfico (capa "Todo el tráfico" de la app, con filtro) -------------------
+// adsb.fi por zonas circulares (máx. 250 NM), una zona por ciclo para respetar 1 consulta/s,
+// más los vectores de OpenSky. Se excluyen la flota y los militares (tienen su propia capa).
+const ZONAS_TRAFICO = [[4.6, -74.1], [10.2, -75.0], [6.8, -76.6], [2.0, -76.8], [3.5, -71.0], [7.2, -71.5], [12.5, -81.7]];
+let zonaTrafico = 0;
+const trafico = {};
+const TRAFICO_VIGENTE_MS = 4 * 60000;
+function traficoDe(r, fuente, ahora) {
+  if (Array.isArray(r)) r = { hex: r[0], flight: r[1], lon: r[5], lat: r[6], alt_baro: r[8] ? "ground" : (r[7] != null ? r[7] * 3.28084 : null),
+    gs: r[9] != null ? r[9] * 1.94384 : null, track: r[10], seen: r[4] ? Math.max(0, ahora / 1000 - r[4]) : 0 };
+  const hex = N.hexNormalizado(r.hex);
+  if (!hex || N.esHexAutorizado(hex) || typeof r.lat !== "number" || typeof r.lon !== "number") return null;
+  if (!enColombia(r.lat, r.lon) && !(r.lat > 11.5 && r.lat < 13.8 && r.lon > -82 && r.lon < -80)) return null;   // + San Andrés
+  if (N.filtrarADSB([r], fuente).aeronaves.length) return null;
+  const tierra = r.alt_baro === "ground";
+  return [hex.toUpperCase(), limpio(r.flight), limpio(r.r), limpio(r.t), +r.lat.toFixed(4), +r.lon.toFixed(4),
+    tierra ? 0 : (typeof r.alt_baro === "number" ? Math.round(r.alt_baro) : null), typeof r.gs === "number" ? Math.round(r.gs) : null,
+    typeof r.track === "number" ? Math.round(r.track) : null, tierra ? 1 : 0, Math.round(ahora - (Number(r.seen_pos ?? r.seen) || 0) * 1000), fuente === "adsb.fi" ? "A" : "O"];
+}
+async function consultarTraficoZona() {
+  await dormir(2300);   // después de /hex y /mil: sigue 1 consulta por segundo
+  const [la, lo] = ZONAS_TRAFICO[zonaTrafico++ % ZONAS_TRAFICO.length];
+  const r = await fetch(`https://opendata.adsb.fi/api/v2/lat/${la}/lon/${lo}/dist/250`, { headers: { "User-Agent": "s3-baav1-radar", "Accept": "application/json" } });
+  if (!r.ok) { log("adsb.fi zona respondió", r.status); return []; }
+  const j = await r.json();
+  return j.ac || j.aircraft || [];
+}
+
 async function consultarOpenSky() {
   const t = await obtenerToken();
   const pais = numCiclo++ % CADA_PAIS === 0;
@@ -220,10 +248,11 @@ async function ciclo(ultimos) {
   const fr = await consultarFR24(ahora).catch(e => { log("Flightradar24 error:", e.message); return { ok: false, error: e.message }; });
   if (!fr.omitido) fr24Estado = fr.inactivo ? null : { ok: fr.ok, flota: fr.ok ? fr.aeronaves.length : 0, sinIdentificar: fr.anonimos || 0, enColombia: fr.enColombia || 0, total: fr.total || 0, muestra: !!fr.muestra, error: fr.error || null, consultadoMs: ahora };
   // Cada fuente por separado: si una falla o llega a su límite, la otra sigue alimentando el radar
-  const [os, fi, mil] = await Promise.all([
+  const [os, fi, mil, zonaAc] = await Promise.all([
     ahora < osSiguiente ? Promise.resolve({ ok: false, omitido: true }) : consultarOpenSky().catch(e => { log("OpenSky error:", e.message); return { ok: false, esperaExtra: 30000 }; }),
     consultarAdsbFi().catch(e => { log("adsb.fi error:", e.message); return { ok: false }; }),
-    consultarAdsbFiMil().catch(e => { log("adsb.fi /mil error:", e.message); return []; })
+    consultarAdsbFiMil().catch(e => { log("adsb.fi /mil error:", e.message); return []; }),
+    consultarTraficoZona().catch(e => { log("adsb.fi zona error:", e.message); return []; })
   ]);
   if (!os.omitido) osSiguiente = ahora + INTERVALO_S * 1000 + (os.ok ? 0 : (os.esperaExtra || 0));
   if (os.ok) osUltimo = os;
@@ -232,6 +261,12 @@ async function ciclo(ultimos) {
     .filter(Boolean)
     .forEach(m => { const k = m.hex || m.id; if (!militares[k] || m.vistoMs >= militares[k].vistoMs) militares[k] = m; });
   Object.keys(militares).forEach(h => { if (ahora - militares[h].vistoMs > MIL_VIGENTE_MS) delete militares[h]; });
+  // Todo el tráfico (sin flota ni militares)
+  [].concat(zonaAc.map(x => traficoDe(x, "adsb.fi", ahora)), (os.ok ? os.estados : []).map(x => traficoDe(x, "OpenSky Network", ahora)))
+    .filter(Boolean).forEach(t => { if (militares[t[0]]) return; if (!trafico[t[0]] || t[10] >= trafico[t[0]][10]) trafico[t[0]] = t; });
+  Object.keys(trafico).forEach(h => { if (ahora - trafico[h][10] > TRAFICO_VIGENTE_MS || militares[h]) delete trafico[h]; });
+  const wt = await fetch(FIREBASE + "/radar_trafico.json", { method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ms: ahora, campos: "hex,indicativo,matricula,tipo,lat,lon,altFt,velKt,rumbo,tierra,vistoMs,fuente", ac: Object.values(trafico) }) }).catch(e => ({ status: e.message }));
   if (!os.ok && !fi.ok && !fr.ok) return { esperaExtra: 30000 };
 
   // Une las fuentes: por matrícula gana la posición más reciente
@@ -276,11 +311,11 @@ async function ciclo(ultimos) {
   const nombres = l => l.map(a => a.matricula + (a.hexDistinto ? "*" : "")).join(", ") || "ninguna";
   log(`FR24 ${!FR24_TOKEN ? "inactivo" : fr.omitido ? "(espera)" : fr.ok ? (fr.muestra ? "MUESTRA" : "flota " + fr.aeronaves.length + " (" + nombres(fr.aeronaves) + ") · sin identificar " + fr.anonimos + " · sin matrícula " + (fr.sinMatricula.length - fr.anonimos)) : "error"} · ` +
       `adsb.fi ${fi.ok ? "flota " + fi.aeronaves.length + " (" + nombres(fi.aeronaves) + ")" : "sin datos"} · ` +
-      `militares ${Object.keys(militares).length} · OpenSky ${os.omitido ? "(espera)" : os.ok ? (os.zona === "Colombia" ? "PAÍS " : "CENTRAL ") + os.total + " aeronaves · flota " + os.aeronaves.length + " (" + nombres(os.aeronaves) + ") · créditos " + (os.restantes ?? "?") : "sin datos"} · Firebase ${w.status}`);
+      `militares ${Object.keys(militares).length} · tráfico ${Object.keys(trafico).length} (zona +${zonaAc.length}, Firebase ${wt.status}) · OpenSky ${os.omitido ? "(espera)" : os.ok ? (os.zona === "Colombia" ? "PAÍS " : "CENTRAL ") + os.total + " aeronaves · flota " + os.aeronaves.length + " (" + nombres(os.aeronaves) + ") · créditos " + (os.restantes ?? "?") : "sin datos"} · Firebase ${w.status}`);
   return { esperaExtra: 0 };
 }
 
-if (process.env.SOLO_FUNCIONES) { module.exports = { militarDe, fr24AFormato }; return; }
+if (process.env.SOLO_FUNCIONES) { module.exports = { militarDe, fr24AFormato, traficoDe }; return; }
 
 (async () => {
   const inicio = Date.now();
