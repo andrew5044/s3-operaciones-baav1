@@ -39,7 +39,7 @@
   var adsb = { aeronaves: [], ultimos: {}, descartadas: 0, totalRegion: 0, fuente: null, consultado: 0, error: "", fallos: [] };
   var ADSB_VIGENCIA_S = 900;        // visto en los últimos 15 min = en vivo (amarillo)
   var ULTIMA_POSICION_H = 2;        // después, gris con la última posición; más de 2 h no se muestra
-  var SOLO_FR24 = true;
+  var SOLO_FR24 = false;   // 5-dic-2026: vuelve OpenSky + adsb.fi (vía GitHub Actions → Firebase) junto con FR24
   var FIREBASE_ADSB = "https://baav1-d1225-default-rtdb.firebaseio.com/radar_adsb.json";  // lo llena GitHub Actions (OpenSky)
   var timerADSB = null;
   var AMARILLO = "#ffd43b", NARANJA = "#ff8a00";
@@ -438,6 +438,19 @@
         var cand = N.FLOTA.filter(function (f) { return f.tipo === tipo; });
         var anonMismoTipo = base.militares.filter(function (x) { return !x.hex && String(x.tipo || "").toUpperCase() === String(m.tipo).toUpperCase(); }).length;
         if (cand.length === 1 && anonMismoTipo === 1) { a = cand[0]; motivo = "única " + tipo + " de la flota"; }
+      }
+      if (!a && !m.hex) {
+        // 3) OpenSky/adsb.fi ya identificó una aeronave de la flota del mismo tipo justo ahí: es la misma
+        var tipoM = TIPO_ICAO[String(m.tipo || "").toUpperCase()];
+        var cerca = base.aeronaves.filter(function (x) {
+          var f = N.FLOTA.filter(function (y) { return y.matricula === x.matricula; })[0];
+          if (!f || x.fuente === "Flightradar24" || typeof x.lat !== "number" || Math.abs((x.vistoMs || 0) - (m.vistoMs || 0)) > 10 * 60000) return false;
+          var dLat = Math.abs(x.lat - m.lat), dLon = Math.abs(x.lon - m.lon);
+          var mismaAlt = typeof x.altitudFt === "number" && typeof m.altitudFt === "number" && Math.abs(x.altitudFt - m.altitudFt) < 1500 || (x.enTierra && m.enTierra);
+          // mismo tipo a ≤15 km, o cualquier tipo a ≤5 km y misma altitud (la tabla puede tener el modelo mal)
+          return (f.tipo === tipoM && dLat < 0.15 && dLon < 0.15) || (dLat < 0.05 && dLon < 0.05 && mismaAlt);
+        });
+        if (cerca.length === 1) { a = N.FLOTA.filter(function (f) { return f.matricula === cerca[0].matricula; })[0]; motivo = "misma posición que OpenSky"; }
       }
       if (!a || !a.hex) { quedan.push(m); return; }
       // Ya tiene señal propia (con su hex) más reciente: se respeta esa
@@ -1370,7 +1383,7 @@
   }
 
   function sondearADSB() {
-    // Solo Flightradar24 (decisión del 4-dic-2026): OpenSky y adsb.fi ya no alimentan el mapa
+    // Flightradar24 + OpenSky/adsb.fi (Firebase): FR24 no entrega las aeronaves que oculta; OpenSky sí
     var pedidos = [Promise.resolve(SOLO_FR24 ? null : fetch(FIREBASE_ADSB + "?t=" + Date.now(), { cache: "no-store" }).then(function (r) { if (!r.ok) throw new Error("Firebase " + r.status); return r.json(); })
       .then(function (j) { return j ? aceptarADSB(j, "OpenSky Network") : null; })),
     consultarFR24Nav(false), cargarAsignaciones(false), cargarEventos(false)];
