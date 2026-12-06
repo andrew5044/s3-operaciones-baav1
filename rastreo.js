@@ -436,6 +436,18 @@
     if (!d) return null;
     return N.FLOTA.filter(function (a) { return a.matricula.replace(/\D/g, "") === d || a.matricula.replace(/\D/g, "").slice(-d.length) === d && d.length >= 3; })[0] || null;
   }
+  /** Cualquier avión del tráfico de FR24 al que el usuario le asignó una matrícula pasa a la flota */
+  function sumarTraficoAsignado(base) {
+    if (!Array.isArray(base.militares)) base.militares = [];
+    var ids = {};
+    [].concat(base.militares, base.aeronaves || []).forEach(function (y) { var i = y && fr24IdDe(y); if (i) ids[i] = 1; });
+    (trafico.ac || []).forEach(function (t) {
+      var id = t[12], asig = id && asignaciones[id];
+      if (!asig || ids[id] || Date.now() - (asig.ms || 0) > 24 * 3600000 || Date.now() - t[10] > 7 * 60000) return;
+      base.militares.push({ id: "FR24-" + id, hex: null, callsign: t[1], matricula: null, tipo: t[3], lat: t[4], lon: t[5], enTierra: !!t[9],
+        altitudFt: t[6], velocidadKt: t[7], rumbo: t[8], squawk: null, vistoMs: t[10], fuente: "Flightradar24", motivo: "asignada a mano (tráfico FR24)" });
+    });
+  }
   function identificarAnonimos(base) {
     if (!base || !Array.isArray(base.militares)) return;
     var quedan = [];
@@ -462,12 +474,15 @@
         });
         if (cerca.length === 1) { a = N.FLOTA.filter(function (f) { return f.matricula === cerca[0].matricula; })[0]; motivo = "misma posición que OpenSky"; }
       }
-      if (!a || !a.hex) { quedan.push(m); return; }
+      if (!a) { quedan.push(m); return; }
       // Ya tiene señal propia (con su hex) más reciente: se respeta esa
       var previa = base.aeronaves.filter(function (x) { return x.matricula === a.matricula; })[0];
       if (previa && (previa.vistoMs || 0) >= (m.vistoMs || 0) && previa.fuente !== "Flightradar24") { return; }
-      var r = N.filtrarADSB([{ hex: a.hex, flight: m.callsign, r: null, t: m.tipo, lat: m.lat, lon: m.lon, alt_baro: m.enTierra ? "ground" : m.altitudFt,
-        gs: m.velocidadKt, track: m.rumbo, squawk: m.squawk, seen: Math.max(0, (Date.now() - (m.vistoMs || Date.now())) / 1000) }], "Flightradar24").aeronaves[0];
+      var r = a.hex ? N.filtrarADSB([{ hex: a.hex, flight: m.callsign, r: null, t: m.tipo, lat: m.lat, lon: m.lon, alt_baro: m.enTierra ? "ground" : m.altitudFt,
+        gs: m.velocidadKt, track: m.rumbo, squawk: m.squawk, seen: Math.max(0, (Date.now() - (m.vistoMs || Date.now())) / 1000) }], "Flightradar24").aeronaves[0]
+        : { hex: null, matricula: a.matricula, serie: a.serie || null, modelo: a.modelo || a.tipo || null, callsign: m.callsign || null, unidad: a.unidad || null,   // sin código en la tabla
+            lat: m.lat, lon: m.lon, altitudFt: m.altitudFt, enTierra: !!m.enTierra, velocidadKt: m.velocidadKt, rumbo: m.rumbo, vsFpm: m.vs || null, squawk: m.squawk || null,
+            emergencia: null, segundosDesdeContacto: Math.max(0, (Date.now() - (m.vistoMs || Date.now())) / 1000), mlat: false, fuente: "Flightradar24", reemplazados: [] };
       if (!r) { quedan.push(m); return; }
       if (!Array.isArray(r.reemplazados)) r.reemplazados = [];
       remapear(r);
@@ -489,7 +504,7 @@
     var a = flotaPorTexto(t);
     if (!a) { aviso("No encontré esa matrícula en la flota", "err"); return; }
     fetch(FIREBASE_ASIG + "/" + encodeURIComponent(id) + ".json", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ matricula: a.matricula, ms: Date.now() }) })
-      .then(function (r) { if (!r.ok) throw new Error(); asignaciones[id] = { matricula: a.matricula, ms: Date.now() }; milAbierto = null; aviso("✅ Asignado: " + a.matricula, "ok"); return sondearADSB(); })
+      .then(function (r) { if (!r.ok) throw new Error(); asignaciones[id] = { matricula: a.matricula, ms: Date.now() }; milAbierto = null; aviso("✅ Asignado: " + a.matricula, "ok"); traficoAbierto = null; return sondearADSB(); })
       .catch(function () { aviso("No se pudo guardar la asignación", "err"); });
   }
   function quitarAsignacion(id) {
@@ -568,6 +583,8 @@
   }
   /** Las que ya salen como flota (amarillo) o sin identificar (verde) no se repiten en el tráfico */
   function yaMostrada(t) {
+    var asig = t[12] && asignaciones[t[12]];
+    if (asig && asig.matricula && Date.now() - (asig.ms || 0) < 24 * 3600000) return true;   // ya sale con su matrícula
     if (!t[12] || !fr24.datos) return false;
     return [].concat(fr24.datos.aeronaves || [], fr24.datos.militares || []).some(function (y) { return y && fr24IdDe(y) === t[12]; });
   }
@@ -601,7 +618,8 @@
           '<div style="font-size:12px;margin-top:3px;">' + (t[2] ? 'Matrícula: <b>' + esc(t[2]) + '</b><br>' : '') + (t[1] && t[2] ? 'Indicativo: <b>' + esc(t[1]) + '</b><br>' : '') +
           (t[9] ? 'En tierra' : 'Altitud: <b>' + (t[6] != null ? t[6].toLocaleString("es-CO") + ' ft' : '—') + '</b> · Velocidad: <b>' + (t[7] != null ? t[7] + ' kt' : '—') + '</b>') + '</div>' +
           (t[13] || t[14] ? '<div style="font-size:12px;">Ruta: <b>' + esc(t[13] || "?") + ' → ' + esc(t[14] || "?") + '</b></div>' : '') +
-          '<div style="font-size:10.5px;opacity:.7;margin-top:4px;">Hex ' + esc(t[0] || "oculto") + ' · ' + (t[11] === "F" ? "Flightradar24" : t[11] === "A" ? "adsb.fi" : "OpenSky Network") + ' · hace ' + Math.max(0, Math.round((Date.now() - t[10]) / 60000)) + ' min</div>', { maxWidth: 260 })
+          '<div style="font-size:10.5px;opacity:.7;margin-top:4px;">Hex ' + esc(t[0] || "oculto") + ' · ' + (t[11] === "F" ? "Flightradar24" : t[11] === "A" ? "adsb.fi" : "OpenSky Network") + ' · hace ' + Math.max(0, Math.round((Date.now() - t[10]) / 60000)) + ' min</div>' +
+          (t[12] ? '<button type="button" data-asignar="' + esc(t[12]) + '" data-tipo="' + esc(t[3] || "") + '" style="margin-top:6px;width:100%;min-height:34px;border-radius:8px;border:1px solid #ffd43b;background:#ffd43b;color:#111;font-weight:800;cursor:pointer;">✈️ Es de la BAAV1: asignar matrícula</button>' : ''), { maxWidth: 260 })
         .on("click", function (e) { L.DomEvent.stopPropagation(e); })
         .on("popupopen", function () { traficoAbierto = t[0]; })
         .on("popupclose", function () { if (traficoAbierto === t[0]) traficoAbierto = null; })
@@ -718,7 +736,8 @@
     var fuente = esUltimo ? '<span class="rt-f-fuente" style="background:#b8bec6;color:#111;">ÚLTIMA SEÑAL HACE ' + (s.ultimo.edadMin < 60 ? s.ultimo.edadMin + " MIN" : Math.round(s.ultimo.edadMin / 60) + " H") + '</span>'
       : x ? '<span class="rt-f-fuente" style="background:#ffd43b;color:#111;">' + (/Flightradar24/.test(x.fuente || "") ? "FLIGHTRADAR24 EN VIVO" : "ADS-B EN VIVO") + '</span>' +
         (x.identificada ? ' <span class="rt-f-fuente" style="background:#2b3a4d;color:#fff;" title="Flightradar24 oculta su código">' + (x.asignadaManual ? 'ASIGNADA A MANO' : 'IDENTIFICADA: ' + esc(x.identificada.toUpperCase())) + '</span>' +
-          (x.asignadaManual && x.fr24Id ? ' <button type="button" data-quitar-asig="' + esc(x.fr24Id) + '" class="rt-f-fuente" style="background:#5b5f66;color:#fff;border:0;cursor:pointer;">Quitar</button>' : '') : '') : '<span class="rt-f-fuente" style="background:#5b5f66;color:#fff;">ESTIMADA · MENSAJES</span>';
+          (x.asignadaManual && x.fr24Id ? ' <button type="button" data-asignar="' + esc(x.fr24Id) + '" data-tipo="" class="rt-f-fuente" style="background:#ffd43b;color:#111;border:0;cursor:pointer;">Cambiar</button>' +
+            ' <button type="button" data-quitar-asig="' + esc(x.fr24Id) + '" class="rt-f-fuente" style="background:#5b5f66;color:#fff;border:0;cursor:pointer;">Quitar</button>' : '') : '') : '<span class="rt-f-fuente" style="background:#5b5f66;color:#fff;">ESTIMADA · MENSAJES</span>';
 
     f.innerHTML =
       '<div class="rt-f-cab">' +
@@ -1494,7 +1513,7 @@
     return Promise.all(pedidos.map(function (p) { return p.catch(function (e) { return { error: e.message }; }); })).then(function (res) {
       var base = res[0], dFR = res[1] && !res[1].error ? res[1] : null;
       if (dFR) base = unirFR24(base && !base.error ? base : null, dFR);
-      if (base && !base.error) { identificarAnonimos(base); guardarUltimasFR24(base); detectarEventos(base); }
+      if (base && !base.error) { sumarTraficoAsignado(base); identificarAnonimos(base); guardarUltimasFR24(base); detectarEventos(base); }
       if (!base || base.error) { adsb.error = fr24.error || (base && base.error) || "sin datos de Flightradar24 todavía"; if (panel === "adsb") pintarPanel(); return; }
       if (res[4] && res[4].aeronaves) {   // el servidor propio (receptor) complementa: gana el dato más reciente por aeronave
         res[4].aeronaves.forEach(function (x) {
