@@ -553,7 +553,7 @@
       '<path fill="' + (abierto ? "#ff5a36" : t[9] ? "#9aa3ad" : "#e9eef4") + '" stroke="#0b0f14" stroke-width=".9" d="M12 1.5c.8 0 1.4 1 1.4 2.4v5.3l7.6 4.4v2.1l-7.6-2.3v4.9l2.3 1.7v1.6L12 20.6l-3.7 1v-1.6l2.3-1.7v-4.9l-7.6 2.3v-2.1l7.6-4.4V3.9c0-1.4.6-2.4 1.4-2.4z"/></svg>';
     return L.divIcon({ html: svg, className: "", iconSize: [tam, tam], iconAnchor: [tam / 2, tam / 2], popupAnchor: [0, -8] });
   }
-  function traficoVisible() { return (trafico.ac || []).filter(function (t) { return Date.now() - t[10] < 5 * 60000 && pasaFiltro(t); }); }
+  function traficoVisible() { return (trafico.ac || []).filter(function (t) { return Date.now() - t[10] < 7 * 60000 && pasaFiltro(t); }); }
   function dibujarTrafico() {
     if (!capaTrafico) return;
     capaTrafico.clearLayers();

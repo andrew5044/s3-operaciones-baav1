@@ -133,7 +133,7 @@ const militares = {};   // por hex, se conserva 15 min tras la última señal
 const ZONAS_TRAFICO = [[4.6, -74.1], [10.2, -75.0], [6.8, -76.6], [2.0, -76.8], [3.5, -71.0], [7.2, -71.5], [12.5, -81.7]];
 let zonaTrafico = 0;
 const trafico = {};
-const TRAFICO_VIGENTE_MS = 4 * 60000;
+const TRAFICO_VIGENTE_MS = 6 * 60000;   // > intervalo de OpenSky (4 min sin cuenta) para que no parpadeen
 function traficoDe(r, fuente, ahora) {
   if (Array.isArray(r)) r = { hex: r[0], flight: r[1], lon: r[5], lat: r[6], alt_baro: r[8] ? "ground" : (r[7] != null ? r[7] * 3.28084 : null),
     gs: r[9] != null ? r[9] * 1.94384 : null, track: r[10], seen: r[4] ? Math.max(0, ahora / 1000 - r[4]) : 0 };
@@ -149,10 +149,13 @@ function traficoDe(r, fuente, ahora) {
 async function consultarTraficoZona() {
   await dormir(2300);   // después de /hex y /mil: sigue 1 consulta por segundo
   const [la, lo] = ZONAS_TRAFICO[zonaTrafico++ % ZONAS_TRAFICO.length];
-  const r = await fetch(`https://opendata.adsb.fi/api/v2/lat/${la}/lon/${lo}/dist/250`, { headers: { "User-Agent": "s3-baav1-radar", "Accept": "application/json" } });
-  if (!r.ok) { log("adsb.fi zona respondió", r.status); return []; }
-  const j = await r.json();
-  return j.ac || j.aircraft || [];
+  const cab = { headers: { "User-Agent": "s3-baav1-radar", "Accept": "application/json" } };
+  // adsb.fi y adsb.lol: redes distintas de receptores; se suman (6-dic: adsb.lol veía aviones que adsb.fi no)
+  const [fi, lol] = await Promise.all([
+    fetch(`https://opendata.adsb.fi/api/v2/lat/${la}/lon/${lo}/dist/250`, cab).then(r => r.ok ? r.json() : null).catch(() => null),
+    fetch(`https://api.adsb.lol/v2/point/${la}/${lo}/250`, cab).then(r => r.ok ? r.json() : null).catch(() => null)
+  ]);
+  return [].concat((fi && (fi.ac || fi.aircraft)) || [], (lol && (lol.ac || lol.aircraft)) || []);
 }
 
 async function consultarOpenSky() {
