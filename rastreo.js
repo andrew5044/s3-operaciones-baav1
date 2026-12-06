@@ -32,7 +32,10 @@
   var cfg = leer(LS_CFG, null) || { fuente: "local", url: "", tokenLectura: "", tokenIngesta: "", intervalo: 20 };
   if (cfg.fuente !== "servidor") cfg.fuente = "local";
   var estado = cfg.fuente === "local" ? (leer(LS_LOCAL, null) || N.estadoVacio()) : (leer(LS_CACHE, null) || N.estadoVacio());
-  var mapa = null, capaDeptos = null, capaAeros = null, capaVuelos = null, capaMil = null, capaRastro = null, deptos = null;
+  var mapa = null, capaDeptos = null, capaAeros = null, capaVuelos = null, capaMil = null, capaRastro = null, capaTrafico = null, deptos = null;
+  // Todo el tráfico (civiles y demás) de adsb.fi/OpenSky, que el proceso de GitHub deja en Firebase
+  var FIREBASE_TRAFICO = "https://baav1-d1225-default-rtdb.firebaseio.com/radar_trafico.json";
+  var trafico = { ms: 0, ac: [], leido: 0 }, traficoAbierto = null;
   var iniciado = false, visible = false, timerRender = null, timerSondeo = null, timerMov = null;
   var panel = "aeronaves", seleccion = null, ultimoSondeo = 0, errorServidor = "";
   // ADS-B en vivo (ya filtrado y enriquecido por N.filtrarADSB)
@@ -126,6 +129,7 @@
       ".rt-etq.est{background:rgba(255,255,255,.82)!important;color:#333!important;}" +
       ".rt-etq.sel{background:#ff5a36!important;color:#fff!important;}" +
       ".rt-etq.mil{background:rgba(126,224,129,.9)!important;color:#0b0f14!important;}" +
+      ".rt-etq.trf{background:rgba(233,238,244,.85)!important;color:#0b0f14!important;font-size:10px!important;padding:0 4px!important;}" +
       ".rt-pop-mil .leaflet-popup-content-wrapper,.rt-pop-mil .leaflet-popup-tip{background:#2a2c30;color:#fff;}.rt-pop-mil .leaflet-popup-content{margin:10px 12px;font-size:12px;line-height:1.45;}" +
       ".rt-etq.aero{background:rgba(20,22,26,.82)!important;color:#fff!important;font-weight:700;font-size:10.5px;}" +
       ".rt-etq:before{display:none!important;}" +
@@ -262,6 +266,10 @@
     setTimeout(etiquetasAeros, 50);
 
     capaRastro = L.layerGroup().addTo(mapa);
+    capaTrafico = L.layerGroup();
+    if (cfg.verTrafico !== false) capaTrafico.addTo(mapa);
+    mapa.on("zoomend", function () { dibujarTrafico(); });
+    setTimeout(cargarTrafico, 0);
     capaMil = L.layerGroup();
     if (cfg.verMil !== false) capaMil.addTo(mapa);
     capaVuelos = L.layerGroup().addTo(mapa);
@@ -523,6 +531,51 @@
       (fr24IdDe(m) && !m.hex ? '<button type="button" data-asignar="' + esc(fr24IdDe(m)) + '" data-tipo="' + esc(m.tipo || "") + '" style="margin-top:6px;width:100%;min-height:34px;border-radius:8px;border:1px solid #ffd43b;background:#ffd43b;color:#111;font-weight:800;cursor:pointer;">✈️ Es de la BAAV1: asignar matrícula</button>'
         : '<div style="font-size:10.5px;opacity:.7;">No es de la flota BAAV1.</div>');
   }
+  // ---- Todo el tráfico, con filtro ----
+  function cargarTrafico() {
+    if (!mapa || !mapa.hasLayer(capaTrafico) || Date.now() - trafico.leido < 15000) return Promise.resolve(null);
+    trafico.leido = Date.now();
+    return fetch(FIREBASE_TRAFICO + "?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) { if (j && Array.isArray(j.ac)) { trafico.ms = j.ms || Date.now(); trafico.ac = j.ac; } dibujarTrafico(); pintarCapas(); }).catch(function () {});
+  }
+  function pasaFiltro(t) {
+    var f = cfg.filtroTrafico || {};
+    if (f.ocultarTierra && t[9]) return false;
+    var q = String(f.texto || "").trim().toUpperCase();
+    if (!q) return true;
+    return q.split(/[\s,]+/).some(function (w) {
+      return w && [t[0], t[1], t[2], t[3]].some(function (v) { return v && String(v).toUpperCase().replace(/[\s-]/g, "").indexOf(w.replace(/[\s-]/g, "")) !== -1; });
+    });
+  }
+  function iconoTrafico(t, abierto) {
+    var tam = abierto ? 26 : 18;
+    var svg = '<svg width="' + tam + '" height="' + tam + '" viewBox="0 0 24 24" style="transform:rotate(' + Math.round(t[8] || 0) + 'deg)">' +
+      '<path fill="' + (abierto ? "#ff5a36" : t[9] ? "#9aa3ad" : "#e9eef4") + '" stroke="#0b0f14" stroke-width=".9" d="M12 1.5c.8 0 1.4 1 1.4 2.4v5.3l7.6 4.4v2.1l-7.6-2.3v4.9l2.3 1.7v1.6L12 20.6l-3.7 1v-1.6l2.3-1.7v-4.9l-7.6 2.3v-2.1l7.6-4.4V3.9c0-1.4.6-2.4 1.4-2.4z"/></svg>';
+    return L.divIcon({ html: svg, className: "", iconSize: [tam, tam], iconAnchor: [tam / 2, tam / 2], popupAnchor: [0, -8] });
+  }
+  function traficoVisible() { return (trafico.ac || []).filter(function (t) { return Date.now() - t[10] < 5 * 60000 && pasaFiltro(t); }); }
+  function dibujarTrafico() {
+    if (!capaTrafico) return;
+    capaTrafico.clearLayers();
+    if (!mapa || !mapa.hasLayer(capaTrafico)) return;
+    var conEtiqueta = mapa.getZoom() >= 9 || !!String((cfg.filtroTrafico || {}).texto || "").trim();
+    traficoVisible().forEach(function (t) {
+      var pm = extrapolar(t[4], t[5], t[9] ? 0 : t[7], t[8], t[10]), abierto = traficoAbierto === t[0];
+      var nombre = t[1] || t[2] || t[0];
+      var mk = L.marker([pm.lat, pm.lon], { icon: iconoTrafico(t, abierto), zIndexOffset: abierto ? 2500 : 0 })
+        .bindPopup('<div style="font-weight:800;font-size:14px;">' + esc(nombre) + (t[3] ? ' <span style="opacity:.7;font-weight:600;">' + esc(t[3]) + '</span>' : '') + '</div>' +
+          '<div style="font-size:12px;margin-top:3px;">' + (t[2] ? 'Matrícula: <b>' + esc(t[2]) + '</b><br>' : '') + (t[1] && t[2] ? 'Indicativo: <b>' + esc(t[1]) + '</b><br>' : '') +
+          (t[9] ? 'En tierra' : 'Altitud: <b>' + (t[6] != null ? t[6].toLocaleString("es-CO") + ' ft' : '—') + '</b> · Velocidad: <b>' + (t[7] != null ? t[7] + ' kt' : '—') + '</b>') + '</div>' +
+          '<div style="font-size:10.5px;opacity:.7;margin-top:4px;">Hex ' + esc(t[0]) + ' · ' + (t[11] === "A" ? "adsb.fi" : "OpenSky Network") + ' · hace ' + Math.max(0, Math.round((Date.now() - t[10]) / 60000)) + ' min</div>', { maxWidth: 260 })
+        .on("click", function (e) { L.DomEvent.stopPropagation(e); })
+        .on("popupopen", function () { traficoAbierto = t[0]; })
+        .on("popupclose", function () { if (traficoAbierto === t[0]) traficoAbierto = null; })
+        .addTo(capaTrafico);
+      if (conEtiqueta) mk.bindTooltip(nombre, { permanent: true, direction: "right", offset: [8, 0], className: "rt-etq trf" });
+      if (abierto) mk.openPopup();
+    });
+  }
+
   var milAbierto = null, redibujandoMil = false;   // ventana abierta: se conserva entre redibujos
   function dibujarMilitares() {
     if (!capaMil) return;
@@ -805,18 +858,29 @@
 
   function pintarCapas() {
     var c = $("rtCapas"); if (!c) return;
+    if (document.activeElement && document.activeElement.id === "rtFiltroTrf") return;   // no interrumpir mientras escribe
     var actual = cfg.mapaBase || "satelite";
     c.innerHTML = Object.keys(BASES_MAPA).map(function (k) { return '<button data-b="' + k + '" class="' + (k === actual ? "on" : "") + '">' + BASES_MAPA[k].n + '</button>'; }).join("") +
       '<hr><button data-t="deptos" class="' + (mapa && mapa.hasLayer(capaDeptos) ? "on" : "") + '">Límites de departamentos</button>' +
       '<button data-t="aeros" class="' + (mapa && mapa.hasLayer(capaAeros) ? "on" : "") + '">Aeródromos</button>' +
-      '<button data-t="mil" class="' + (mapa && mapa.hasLayer(capaMil) ? "on" : "") + '">Otros militares (' + ((adsb.militares || []).length) + ')</button>';
+      '<button data-t="mil" class="' + (mapa && mapa.hasLayer(capaMil) ? "on" : "") + '">Otros militares (' + ((adsb.militares || []).length) + ')</button>' +
+      '<hr><button data-t="trafico" class="' + (mapa && mapa.hasLayer(capaTrafico) ? "on" : "") + '">Todo el tráfico (' + (mapa && mapa.hasLayer(capaTrafico) ? traficoVisible().length + (traficoVisible().length !== (trafico.ac || []).length ? " de " + trafico.ac.length : "") : "apagado") + ')</button>' +
+      '<input id="rtFiltroTrf" class="inp" style="margin:6px 0;width:100%;font-size:16px;" placeholder="Filtrar: matrícula, indicativo o tipo (ej. AVA, HK, C208)" value="' + esc((cfg.filtroTrafico || {}).texto || "") + '">' +
+      '<button data-t="tierra" class="' + ((cfg.filtroTrafico || {}).ocultarTierra ? "on" : "") + '">Ocultar los que están en tierra</button>';
     c.onclick = function (e) {
       var b = e.target.closest("button"); if (!b || !mapa) return;
       if (b.getAttribute("data-b")) ponerBase(b.getAttribute("data-b"));
       if (b.getAttribute("data-t") === "deptos") { if (mapa.hasLayer(capaDeptos)) mapa.removeLayer(capaDeptos); else capaDeptos.addTo(mapa); cfg.verDeptos = mapa.hasLayer(capaDeptos); guardar(LS_CFG, cfg); }
       if (b.getAttribute("data-t") === "aeros") { if (mapa.hasLayer(capaAeros)) mapa.removeLayer(capaAeros); else capaAeros.addTo(mapa); }
+      if (b.getAttribute("data-t") === "trafico") { if (mapa.hasLayer(capaTrafico)) mapa.removeLayer(capaTrafico); else { capaTrafico.addTo(mapa); trafico.leido = 0; cargarTrafico(); } cfg.verTrafico = mapa.hasLayer(capaTrafico); guardar(LS_CFG, cfg); dibujarTrafico(); }
+      if (b.getAttribute("data-t") === "tierra") { cfg.filtroTrafico = Object.assign({}, cfg.filtroTrafico, { ocultarTierra: !(cfg.filtroTrafico || {}).ocultarTierra }); guardar(LS_CFG, cfg); dibujarTrafico(); }
       if (b.getAttribute("data-t") === "mil") { if (mapa.hasLayer(capaMil)) mapa.removeLayer(capaMil); else capaMil.addTo(mapa); cfg.verMil = mapa.hasLayer(capaMil); guardar(LS_CFG, cfg); }
       pintarCapas();
+    };
+    var fi = $("rtFiltroTrf");
+    if (fi) fi.oninput = function () {
+      cfg.filtroTrafico = Object.assign({}, cfg.filtroTrafico, { texto: fi.value }); guardar(LS_CFG, cfg); dibujarTrafico();
+      var b = c.querySelector('[data-t="trafico"]'); if (b && mapa && mapa.hasLayer(capaTrafico)) b.textContent = "Todo el tráfico (" + traficoVisible().length + " de " + (trafico.ac || []).length + ")";
     };
   }
 
@@ -1387,6 +1451,7 @@
     var pedidos = [Promise.resolve(SOLO_FR24 ? null : fetch(FIREBASE_ADSB + "?t=" + Date.now(), { cache: "no-store" }).then(function (r) { if (!r.ok) throw new Error("Firebase " + r.status); return r.json(); })
       .then(function (j) { return j ? aceptarADSB(j, "OpenSky Network") : null; })),
     consultarFR24Nav(false), cargarAsignaciones(false), cargarEventos(false)];
+    cargarTrafico();
     if (cfg.fuente === "servidor" && cfg.url) {
       var u = cfg.url.replace(/\/+$/, "") + "/api/adsb" + (cfg.tokenLectura ? "?token=" + encodeURIComponent(cfg.tokenLectura) : "");
       pedidos.push(fetch(u, { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { return j && j.aeronaves && j.aeronaves.length ? aceptarADSB(j, j.fuente) : null; }).catch(function () { return null; }));
