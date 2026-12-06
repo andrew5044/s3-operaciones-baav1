@@ -1,0 +1,36 @@
+name: diag-cobertura
+on: { push: { branches: [diag-cobertura] } }
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Comparar redes ADS-B gratuitas sobre Colombia central
+        run: |
+          python3 - <<'P'
+          import json, urllib.request, time
+          pts=[(4.6,-74.1),(6.8,-73.6)]
+          fuentes={
+           'adsb.fi':'https://opendata.adsb.fi/api/v2/lat/{la}/lon/{lo}/dist/250',
+           'adsb.lol':'https://api.adsb.lol/v2/point/{la}/{lo}/250',
+           'airplanes.live':'https://api.airplanes.live/v2/point/{la}/{lo}/250',
+          }
+          tot={}
+          for n,u in fuentes.items():
+            s=set()
+            for la,lo in pts:
+              try:
+                req=urllib.request.Request(u.format(la=la,lo=lo),headers={'User-Agent':'s3-baav1-radar'})
+                j=json.load(urllib.request.urlopen(req,timeout=20)); ac=j.get('ac') or []
+                s|={a.get('hex') for a in ac}
+                print(n,la,lo,'HTTP 200',len(ac),'ej:',[ (a.get('flight') or '').strip() or a.get('r') for a in ac[:6]])
+              except Exception as e: print(n,la,lo,'ERROR',e)
+              time.sleep(1.5)
+            tot[n]=s
+          try:
+            j=json.load(urllib.request.urlopen('https://opensky-network.org/api/states/all?lamin=2.6&lomin=-76.5&lamax=7.5&lomax=-71.5',timeout=20))
+            tot['opensky']={x[0] for x in j.get('states') or []}; print('opensky central',len(tot['opensky']))
+          except Exception as e: print('opensky ERROR',e)
+          u=set().union(*tot.values())
+          for n,s in tot.items(): print(f'{n}: {len(s)} únicos; aporta solo él: {len(s-set().union(*[v for k,v in tot.items() if k!=n]))}')
+          print('UNIÓN',len(u))
+          P
