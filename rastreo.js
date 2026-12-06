@@ -42,7 +42,7 @@
   var adsb = { aeronaves: [], ultimos: {}, descartadas: 0, totalRegion: 0, fuente: null, consultado: 0, error: "", fallos: [] };
   var ADSB_VIGENCIA_S = 900;        // visto en los últimos 15 min = en vivo (amarillo)
   var ULTIMA_POSICION_H = 2;        // después, gris con la última posición; más de 2 h no se muestra
-  var SOLO_FR24 = false;   // 5-dic-2026: vuelve OpenSky + adsb.fi (vía GitHub Actions → Firebase) junto con FR24
+  var SOLO_FR24 = true;   // 6-dic-2026: por decisión del usuario, TODO sale de Flightradar24 (flota, militares y tráfico)
   var FIREBASE_ADSB = "https://baav1-d1225-default-rtdb.firebaseio.com/radar_adsb.json";  // lo llena GitHub Actions (OpenSky)
   var timerADSB = null;
   var AMARILLO = "#ffd43b", NARANJA = "#ff8a00";
@@ -268,7 +268,9 @@
     capaRastro = L.layerGroup().addTo(mapa);
     capaTrafico = L.layerGroup();
     if (cfg.verTrafico !== false) capaTrafico.addTo(mapa);
+    var trfMov = null;
     mapa.on("zoomend", function () { dibujarTrafico(); });
+    mapa.on("moveend", function () { clearTimeout(trfMov); trfMov = setTimeout(function () { cargarTrafico(true); }, 1500); });
     setTimeout(cargarTrafico, 0);
     capaMil = L.layerGroup();
     if (cfg.verMil !== false) capaMil.addTo(mapa);
@@ -532,11 +534,42 @@
         : '<div style="font-size:10.5px;opacity:.7;">No es de la flota BAAV1.</div>');
   }
   // ---- Todo el tráfico, con filtro ----
-  function cargarTrafico() {
-    if (!mapa || !mapa.hasLayer(capaTrafico) || Date.now() - trafico.leido < 15000) return Promise.resolve(null);
+  // Todo el tráfico desde Flightradar24, solo para la zona que se ve en el mapa (como la app de FR24):
+  // así cada consulta trae menos aeronaves y gasta menos créditos. Al mover el mapa se vuelve a pedir.
+  var TRAFICO_CADA_MS = 60000, TRAFICO_MIN_MS = 15000;
+  function cargarTrafico(forzar) {
+    if (!mapa || !mapa.hasLayer(capaTrafico) || !tokenFR24()) return Promise.resolve(null);
+    if (Date.now() - trafico.leido < (forzar ? TRAFICO_MIN_MS : TRAFICO_CADA_MS)) return Promise.resolve(null);
     trafico.leido = Date.now();
-    return fetch(FIREBASE_TRAFICO + "?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (j) { if (j && Array.isArray(j.ac)) { trafico.ms = j.ms || Date.now(); trafico.ac = j.ac; } dibujarTrafico(); pintarCapas(); }).catch(function () {});
+    var v = mapa.getBounds();
+    var n = Math.min(v.getNorth(), 16), sur = Math.max(v.getSouth(), -6), o = Math.max(v.getWest(), -84), e = Math.min(v.getEast(), -64);
+    if (n <= sur || e <= o) { trafico.ac = []; dibujarTrafico(); return Promise.resolve(null); }
+    var b = [n.toFixed(3), sur.toFixed(3), o.toFixed(3), e.toFixed(3)].join(",");
+    return fetch("https://fr24api.flightradar24.com/api/live/flight-positions/full?bounds=" + b,
+      { headers: { Authorization: "Bearer " + tokenFR24(), "Accept-Version": "v1", Accept: "application/json" }, cache: "no-store" })
+      .then(function (r) {
+        if (r.status === 402) throw new Error("Flightradar24: sin créditos");
+        if (r.status === 429) throw new Error("Flightradar24: límite de consultas por minuto");
+        if (!r.ok) throw new Error("Flightradar24 respondió " + r.status);
+        return r.json();
+      })
+      .then(function (j) {
+        var ahora = Date.now();
+        trafico.ms = ahora; trafico.error = "";
+        trafico.ac = (j.data || []).filter(function (f) { return typeof f.lat === "number" && typeof f.lon === "number"; }).map(function (f) {
+          var ts = f.timestamp ? Date.parse(f.timestamp) : ahora, tierra = (f.alt === 0 || f.alt == null) && (Number(f.gspeed) || 0) < 50;
+          return [limpioFR(f.hex) ? String(f.hex).toUpperCase() : null, limpioFR(f.callsign), limpioFR(f.reg), limpioFR(f.type), f.lat, f.lon,
+            tierra ? 0 : (typeof f.alt === "number" ? f.alt : null), typeof f.gspeed === "number" ? f.gspeed : null, typeof f.track === "number" ? f.track : null,
+            tierra ? 1 : 0, ts, "F", f.fr24_id || null, limpioFR(f.orig_iata || f.orig_icao), limpioFR(f.dest_iata || f.dest_icao)];
+        });
+        dibujarTrafico(); pintarCapas();
+      })
+      .catch(function (e) { trafico.error = e.message; aviso(e.message, "warn"); pintarCapas(); });
+  }
+  /** Las que ya salen como flota (amarillo) o sin identificar (verde) no se repiten en el tráfico */
+  function yaMostrada(t) {
+    if (!t[12] || !fr24.datos) return false;
+    return [].concat(fr24.datos.aeronaves || [], fr24.datos.militares || []).some(function (y) { return y && fr24IdDe(y) === t[12]; });
   }
   function pasaFiltro(t) {
     var f = cfg.filtroTrafico || {};
@@ -553,7 +586,8 @@
       '<path fill="' + (abierto ? "#ff5a36" : t[9] ? "#9aa3ad" : "#e9eef4") + '" stroke="#0b0f14" stroke-width=".9" d="M12 1.5c.8 0 1.4 1 1.4 2.4v5.3l7.6 4.4v2.1l-7.6-2.3v4.9l2.3 1.7v1.6L12 20.6l-3.7 1v-1.6l2.3-1.7v-4.9l-7.6 2.3v-2.1l7.6-4.4V3.9c0-1.4.6-2.4 1.4-2.4z"/></svg>';
     return L.divIcon({ html: svg, className: "", iconSize: [tam, tam], iconAnchor: [tam / 2, tam / 2], popupAnchor: [0, -8] });
   }
-  function traficoVisible() { return (trafico.ac || []).filter(function (t) { return Date.now() - t[10] < 7 * 60000 && pasaFiltro(t); }); }
+  function traficoTotal() { return (trafico.ac || []).filter(function (t) { return Date.now() - t[10] < 7 * 60000 && !yaMostrada(t); }).length; }
+  function traficoVisible() { return (trafico.ac || []).filter(function (t) { return Date.now() - t[10] < 7 * 60000 && !yaMostrada(t) && pasaFiltro(t); }); }
   function dibujarTrafico() {
     if (!capaTrafico) return;
     capaTrafico.clearLayers();
@@ -561,12 +595,13 @@
     var conEtiqueta = mapa.getZoom() >= 9 || !!String((cfg.filtroTrafico || {}).texto || "").trim();
     traficoVisible().forEach(function (t) {
       var pm = extrapolar(t[4], t[5], t[9] ? 0 : t[7], t[8], t[10]), abierto = traficoAbierto === t[0];
-      var nombre = t[1] || t[2] || t[0];
+      var nombre = t[1] || t[2] || t[3] || t[0] || "N/A";
       var mk = L.marker([pm.lat, pm.lon], { icon: iconoTrafico(t, abierto), zIndexOffset: abierto ? 2500 : 0 })
         .bindPopup('<div style="font-weight:800;font-size:14px;">' + esc(nombre) + (t[3] ? ' <span style="opacity:.7;font-weight:600;">' + esc(t[3]) + '</span>' : '') + '</div>' +
           '<div style="font-size:12px;margin-top:3px;">' + (t[2] ? 'Matrícula: <b>' + esc(t[2]) + '</b><br>' : '') + (t[1] && t[2] ? 'Indicativo: <b>' + esc(t[1]) + '</b><br>' : '') +
           (t[9] ? 'En tierra' : 'Altitud: <b>' + (t[6] != null ? t[6].toLocaleString("es-CO") + ' ft' : '—') + '</b> · Velocidad: <b>' + (t[7] != null ? t[7] + ' kt' : '—') + '</b>') + '</div>' +
-          '<div style="font-size:10.5px;opacity:.7;margin-top:4px;">Hex ' + esc(t[0]) + ' · ' + (t[11] === "A" ? "adsb.fi" : "OpenSky Network") + ' · hace ' + Math.max(0, Math.round((Date.now() - t[10]) / 60000)) + ' min</div>', { maxWidth: 260 })
+          (t[13] || t[14] ? '<div style="font-size:12px;">Ruta: <b>' + esc(t[13] || "?") + ' → ' + esc(t[14] || "?") + '</b></div>' : '') +
+          '<div style="font-size:10.5px;opacity:.7;margin-top:4px;">Hex ' + esc(t[0] || "oculto") + ' · ' + (t[11] === "F" ? "Flightradar24" : t[11] === "A" ? "adsb.fi" : "OpenSky Network") + ' · hace ' + Math.max(0, Math.round((Date.now() - t[10]) / 60000)) + ' min</div>', { maxWidth: 260 })
         .on("click", function (e) { L.DomEvent.stopPropagation(e); })
         .on("popupopen", function () { traficoAbierto = t[0]; })
         .on("popupclose", function () { if (traficoAbierto === t[0]) traficoAbierto = null; })
@@ -864,7 +899,7 @@
       '<hr><button data-t="deptos" class="' + (mapa && mapa.hasLayer(capaDeptos) ? "on" : "") + '">Límites de departamentos</button>' +
       '<button data-t="aeros" class="' + (mapa && mapa.hasLayer(capaAeros) ? "on" : "") + '">Aeródromos</button>' +
       '<button data-t="mil" class="' + (mapa && mapa.hasLayer(capaMil) ? "on" : "") + '">Otros militares (' + ((adsb.militares || []).length) + ')</button>' +
-      '<hr><button data-t="trafico" class="' + (mapa && mapa.hasLayer(capaTrafico) ? "on" : "") + '">Todo el tráfico (' + (mapa && mapa.hasLayer(capaTrafico) ? traficoVisible().length + (traficoVisible().length !== (trafico.ac || []).length ? " de " + trafico.ac.length : "") : "apagado") + ')</button>' +
+      '<hr><button data-t="trafico" class="' + (mapa && mapa.hasLayer(capaTrafico) ? "on" : "") + '">Todo el tráfico FR24' + (trafico.error ? ' ⚠' : '') + ' (' + (mapa && mapa.hasLayer(capaTrafico) ? traficoVisible().length + (traficoVisible().length !== traficoTotal() ? " de " + traficoTotal() : "") : "apagado") + ')</button>' +
       '<input id="rtFiltroTrf" class="inp" style="margin:6px 0;width:100%;font-size:16px;" placeholder="Filtrar: matrícula, indicativo o tipo (ej. AVA, HK, C208)" value="' + esc((cfg.filtroTrafico || {}).texto || "") + '">' +
       '<button data-t="tierra" class="' + ((cfg.filtroTrafico || {}).ocultarTierra ? "on" : "") + '">Ocultar los que están en tierra</button>';
     c.onclick = function (e) {
@@ -872,7 +907,7 @@
       if (b.getAttribute("data-b")) ponerBase(b.getAttribute("data-b"));
       if (b.getAttribute("data-t") === "deptos") { if (mapa.hasLayer(capaDeptos)) mapa.removeLayer(capaDeptos); else capaDeptos.addTo(mapa); cfg.verDeptos = mapa.hasLayer(capaDeptos); guardar(LS_CFG, cfg); }
       if (b.getAttribute("data-t") === "aeros") { if (mapa.hasLayer(capaAeros)) mapa.removeLayer(capaAeros); else capaAeros.addTo(mapa); }
-      if (b.getAttribute("data-t") === "trafico") { if (mapa.hasLayer(capaTrafico)) mapa.removeLayer(capaTrafico); else { capaTrafico.addTo(mapa); trafico.leido = 0; cargarTrafico(); } cfg.verTrafico = mapa.hasLayer(capaTrafico); guardar(LS_CFG, cfg); dibujarTrafico(); }
+      if (b.getAttribute("data-t") === "trafico") { if (mapa.hasLayer(capaTrafico)) mapa.removeLayer(capaTrafico); else { capaTrafico.addTo(mapa); trafico.leido = 0; cargarTrafico(true); } cfg.verTrafico = mapa.hasLayer(capaTrafico); guardar(LS_CFG, cfg); dibujarTrafico(); }
       if (b.getAttribute("data-t") === "tierra") { cfg.filtroTrafico = Object.assign({}, cfg.filtroTrafico, { ocultarTierra: !(cfg.filtroTrafico || {}).ocultarTierra }); guardar(LS_CFG, cfg); dibujarTrafico(); }
       if (b.getAttribute("data-t") === "mil") { if (mapa.hasLayer(capaMil)) mapa.removeLayer(capaMil); else capaMil.addTo(mapa); cfg.verMil = mapa.hasLayer(capaMil); guardar(LS_CFG, cfg); }
       pintarCapas();
@@ -880,7 +915,7 @@
     var fi = $("rtFiltroTrf");
     if (fi) fi.oninput = function () {
       cfg.filtroTrafico = Object.assign({}, cfg.filtroTrafico, { texto: fi.value }); guardar(LS_CFG, cfg); dibujarTrafico();
-      var b = c.querySelector('[data-t="trafico"]'); if (b && mapa && mapa.hasLayer(capaTrafico)) b.textContent = "Todo el tráfico (" + traficoVisible().length + " de " + (trafico.ac || []).length + ")";
+      var b = c.querySelector('[data-t="trafico"]'); if (b && mapa && mapa.hasLayer(capaTrafico)) b.textContent = "Todo el tráfico FR24 (" + traficoVisible().length + " de " + traficoTotal() + ")";
     };
   }
 
