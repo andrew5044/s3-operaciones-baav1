@@ -378,6 +378,7 @@
                   <option value="BIGAM">BIGAM</option>
                   <option value="BETRA">BETRA</option>
                   <option value="COGFM">COGFM</option>
+                  <option value="CONAT">CONAT</option>
                 </select>
               </div>
               <div class="field" id="fTarea">
@@ -947,58 +948,48 @@
     var indiceMisionEnEdicion = -1;
     var textoOrdenEditadoManualmente = false;
     var catalogoAltosMandosS3 = [
-      "MG. Carlos Alberto Rincón Arango, Director General de Sanidad Militar [COGFM]",
-      "MG. Carlos Enrique Carrasquilla Gómez, Jefe de Estado Mayor Conjunto de las Fuerzas Militares",
-      "MG. Erik Rodríguez Aparicio, Comandante General de las Fuerzas Militares",
-      "MG. José Bertulfo Soto Sánchez, Comandante del Ejército Nacional",
-      "BG. Federico Alberto Mejía Torres, Jefe del Departamento Conjunto de Planificación y Transformación",
-      "BG. Óscar Leonel Murillo Díaz, Director de la Escuela Superior de Guerra General Rafael Reyes Prieto",
-      "BG. Javier Hernando Africano López, Inspector General del Ejército Nacional",
-      "BG. Carlos Ernesto Marmolejo Cumbe, Subjefe de Estado Mayor de Operaciones Conjuntas",
-      "BG. Rodolfo Morales Franco, Segundo Comandante del Ejército Nacional",
-      "BG. Edilberto Cortés Moncada, Jefe de Estado Mayor Generador de Fuerza",
-      "BG. Carlos Alberto Padilla Cepeda, Jefe de Estado Mayor de Operaciones",
-      "BG. Gerardo Ortiz Ramírez, Comandante de la Octava División",
-      "BG. Yor William Cotua Muñoz, Comandante de la División de Aviación Asalto Aéreo",
-      "BG. Eduardo Alberto Arias Rojas, Comandante de la Séptima División",
-      "BG. José Benjamín Perdomo Álvarez, Comandante de la Primera División",
-      "BG. Luz Adriana Tabares Trujillo, Jefe de Estado Mayor de Planeación y Políticas",
-      "BG. Samuel Salinas Valencia, Comandante de la Tercera División",
-      "BG. Omar Yesid Moreno Sandoval, Comandante del Comando Conjunto de Operaciones Especiales [COGFM]",
-      "BG. Juan Oduber Rendón Pérez, Comandante de la Quinta División",
-      "BG. Mario Geovanni Contreras Guineme, Comandante de la Cuarta División",
-      "BG. César Augusto Martínez Páez, Comandante de la Segunda División",
-      "BG. Fransy Ayala Sánchez, Subjefe de Estado Mayor Jurídico Institucional [COGFM]",
-      "BG. Juan José Guzmán Ramírez, Comandante de la Sexta División",
-      "BG. Óscar del Cristo Díaz Montiel, Comandante del Comando de Educación y Doctrina",
-      "BG. Alirio Aponte Sepúlveda, Asesor Principal de Actividades de la Coalición en el Comando Sur de los Estados Unidos de América",
-      "BG. Milton César Escobar Gallego, Comandante de la Vigésima Tercera Brigada",
-      "BG. Martha Rocío David Bastidas, Comandante del Comando de Reclutamiento y Control de Reservas",
-      "BG. William Fernando Caicedo Benavidez, Comandante de la Décima Tercera Brigada",
-      "BG. Néstor Favian Nieto Rivera, Comandante de la Trigésima Brigada",
-      "BG. Rafael Hernando Jiménez Jiménez, Jefe del Departamento de Comunicaciones",
-      "BG. Carlos Eduardo Caycedo Bocanegra, Comandante de la Cuarta Brigada",
-      "BG. Sergio Armando Guzmán Jaimes, Comandante de la Fuerza de Tarea OMEGA",
-      "BG. Raúl Perilla Monroy, Comandante de la División de Fuerzas Especiales",
-      "BG. Diego Jaramillo Muñoz, Comandante de la Vigésima Novena Brigada",
-      "BG. Jorge Mario Aguirre Martínez, Comandante de la Décima Octava Brigada",
-      "BG. Édgar Rodríguez Pérez, Comandante del Comando de Personal",
-      "BG. Javier Humberto Cómbita Guzmán, Comandante del Comando de Ingenieros",
-      "BG. César Augusto Suárez Giraldo, Jefe del Departamento Conjunto de Inteligencia y Contrainteligencia",
-      "BG. Gabriel Andrés Majé Gómez, Comandante de la Tercera Brigada",
-      "BG. Alex Jefferson Mena Mena, Comandante del Comando Contra el Narcotráfico y Amenazas Transnacionales",
-      "BG. William Roberto Medina Díaz, Jefe de Estado Mayor de Inteligencia y Contrainteligencia",
-      "BG. Hair Ardila Robles, Agregado de Defensa de la Embajada de Colombia en la República Popular China",
-      "MG. Carlos Alberto Rincón Arango, Director General de Sanidad Militar",
-      "BG. Edilberto Cortés Moncada, Jefe de Estado Mayor de Operaciones",
-      "BG. Eduardo Alberto Arias Rojas, Jefe de la Jefatura Estado Mayor Generador de Fuerza",
-      "BG. Carlos Eduardo Caycedo Bocanegra, Comandante de la Séptima División",
-      "BG. William Fernando Caicedo Benavides, Comandante de la Octava División",
-      "BG. Omar Yesid Moreno Sandoval, Comandante del Comando Conjunto de Operaciones Especiales",
-      "BG. Fransy Ayala Sánchez, Subjefe de Estado Mayor Jurídico Institucional",
-      "BG. Carlos Alberto Padilla Cepeda, Comisión al exterior",
-      "BG. William Roberto Medina Díaz, Jefe del Departamento de Inteligencia y Contrainteligencia",
-      "BG. Javier Humberto Cómbita Guzmán, Comandante de la Segunda Brigada",
+      "GR. Carlos Alberto Rincón Arango, Director General de Sanidad Militar [COGFM]",
+      "GR. Carlos Enrique Carrasquilla Gómez, Jefe de Estado Mayor Conjunto de las Fuerzas Militares",
+      "GR. Erik Rodríguez Aparicio, Comandante General de las Fuerzas Militares",
+      "GR. José Bertulfo Soto Sánchez, Comandante del Ejército Nacional",
+      "MG. Federico Alberto Mejía Torres, Jefe del Departamento Conjunto de Planificación y Transformación",
+      "MG. Óscar Leonel Murillo Díaz, Director de la Escuela Superior de Guerra General Rafael Reyes Prieto",
+      "MG. Javier Hernando Africano López, Inspector General del Ejército Nacional",
+      "MG. Carlos Ernesto Marmolejo Cumbe, Subjefe de Estado Mayor de Operaciones Conjuntas",
+      "MG. Rodolfo Morales Franco, Segundo Comandante del Ejército Nacional",
+      "MG. Edilberto Cortés Moncada, Jefe de Estado Mayor Generador de Fuerza",
+      "MG. Carlos Alberto Padilla Cepeda, Jefe de Estado Mayor de Operaciones",
+      "MG. Gerardo Ortiz Ramírez, Comandante de la Octava División",
+      "MG. Yor William Cotua Muñoz, Comandante de la División de Aviación Asalto Aéreo",
+      "MG. Eduardo Alberto Arias Rojas, Comandante de la Séptima División",
+      "MG. José Benjamín Perdomo Álvarez, Comandante de la Primera División",
+      "MG. Luz Adriana Tabares Trujillo, Jefe de Estado Mayor de Planeación y Políticas",
+      "MG. Samuel Salinas Valencia, Comandante de la Tercera División",
+      "MG. Omar Yesid Moreno Sandoval, Comandante del Comando Conjunto de Operaciones Especiales [COGFM]",
+      "MG. Juan Oduber Rendón Pérez, Comandante de la Quinta División",
+      "MG. Mario Geovanni Contreras Guineme, Comandante de la Cuarta División",
+      "MG. César Augusto Martínez Páez, Comandante de la Segunda División",
+      "MG. Fransy Ayala Sánchez, Subjefe de Estado Mayor Jurídico Institucional [COGFM]",
+      "MG. Juan José Guzmán Ramírez, Comandante de la Sexta División",
+      "MG. Óscar del Cristo Díaz Montiel, Comandante del Comando de Educación y Doctrina",
+      "MG. Alirio Aponte Sepúlveda, Asesor Principal de Actividades de la Coalición en el Comando Sur de los Estados Unidos de América",
+      "MG. Milton César Escobar Gallego, Comandante de la Vigésima Tercera Brigada",
+      "MG. Martha Rocío David Bastidas, Comandante del Comando de Reclutamiento y Control de Reservas",
+      "MG. William Fernando Caicedo Benavidez, Comandante de la Décima Tercera Brigada",
+      "MG. Néstor Favian Nieto Rivera, Comandante de la Trigésima Brigada",
+      "MG. Rafael Hernando Jiménez Jiménez, Jefe del Departamento de Comunicaciones",
+      "MG. Carlos Eduardo Caycedo Bocanegra, Comandante de la Cuarta Brigada",
+      "MG. Sergio Armando Guzmán Jaimes, Comandante de la Fuerza de Tarea OMEGA",
+      "MG. Raúl Perilla Monroy, Comandante de la División de Fuerzas Especiales",
+      "MG. Diego Jaramillo Muñoz, Comandante de la Vigésima Novena Brigada",
+      "MG. Jorge Mario Aguirre Martínez, Comandante de la Décima Octava Brigada",
+      "MG. Édgar Rodríguez Pérez, Comandante del Comando de Personal",
+      "MG. Javier Humberto Cómbita Guzmán, Comandante del Comando de Ingenieros",
+      "MG. César Augusto Suárez Giraldo, Jefe del Departamento Conjunto de Inteligencia y Contrainteligencia",
+      "MG. Gabriel Andrés Majé Gómez, Comandante de la Tercera Brigada",
+      "MG. Alex Jefferson Mena Mena, Comandante del Comando Contra el Narcotráfico y Amenazas Transnacionales",
+      "MG. William Roberto Medina Díaz, Jefe de Estado Mayor de Inteligencia y Contrainteligencia",
+      "MG. Hair Ardila Robles, Agregado de Defensa de la Embajada de Colombia en la República Popular China",
       "CR. Jorge Adrián Guerra Rivas, Jefe de la Jefatura de Estado Mayor de Inteligencia",
       "CR. Juan Fernando Carmona Cardona, Comandante del Comando de Ingenieros",
       "CR. Carlos Andrés Rodríguez Martínez, Jefe de Estado Mayor División de Aviación Asalto Aéreo",
@@ -1015,10 +1006,16 @@
       "CR. Carlos Arturo Hincapié Medina, Comandante de la Fuerza de Tarea Hércules",
       "CR. Geovanni Andrés Cortés Molina, Comandante de la Fuerza de Tarea Vulcano"
     ];
+    // Generales mujeres: "de la señora" en vez de "del señor"
+    var ALTAS_MANDO_MUJERES = ["Luz Adriana Tabares Trujillo", "Martha Rocío David Bastidas", "Fransy Ayala Sánchez"];
+    function tratamientoAltoMando(persona) {
+      var mujer = ALTAS_MANDO_MUJERES.some(function(n) { return persona.indexOf(n) !== -1; });
+      return (mujer ? "Transporte de la señora " : "Transporte del señor ") + persona;
+    }
     var catalogoObservacionesS3 = {
-      "MTM-C2": ["Transporte de autoridades militares"].concat(catalogoAltosMandosS3.map(function(persona) { return "Transporte del señor " + persona; }), ["Transporte de señores Generales del Estado Mayor","Transporte de personal en cumplimiento de requerimientos del Comando","Transporte de personal y material"]),
+      "MTM-C2": ["Transporte de autoridades militares"].concat(catalogoAltosMandosS3.map(tratamientoAltoMando), ["Transporte de señores Generales del Estado Mayor","Transporte de personal en cumplimiento de requerimientos del Comando","Transporte de personal y material"]),
       "MA-OCI-SA": ["Transporte de personal y material","Transporte de personal","Transporte de material","Transporte de personal y material, relevo de tripulaciones"],
-      "MA-OCI": ["Transporte de personal y material (Sistema C-UAS)","Transporte de personal (Transporte de féretros)","Movimiento de aeronave por término de requerimiento"].concat(catalogoAltosMandosS3.map(function(persona) { return "Transporte del señor " + persona; }), ["Transporte de personal y material","Transporte de personal"]),
+      "MA-OCI": ["Transporte de personal y material (Sistema C-UAS)","Transporte de personal (Transporte de féretros)","Movimiento de aeronave por término de requerimiento"].concat(catalogoAltosMandosS3.map(tratamientoAltoMando), ["Transporte de personal y material","Transporte de personal"]),
       "MA-OCI-E": ["Entrenamiento recurrente","Entrenamiento continuado","Entrenamiento continuado 01 P. (Lanzamiento de paracaidistas - Línea Estática)","Entrenamiento de misión","Evaluación de pericia","Entrenamiento de repaso","Recobro de autonomía"],
       "R-RA": ["Vuelo de reconocimiento de área"],
       "MA-OCI-M": ["Vuelo de prueba limitado","Vuelo de prueba","Vuelo de comprobación"],
@@ -1098,14 +1095,14 @@
     }
     function normalizarObservacionConUnidad(texto, unidad) {
       var base = (texto || "").trim();
-      var patronApoyo = /\s+en apoyo\s+(?:a\s+la|al|a)\s+(COEJC|SECEJ|SEJEC|JEMOP|CEIGE|DAVAA|BRIAV32|BRIAV25|BIGAM)\.?$/i;
+      var patronApoyo = /\s+en apoyo\s+(?:a\s+la|al|a)\s+(COEJC|SECEJ|SEJEC|JEMOP|CEIGE|DAVAA|BRIAV32|BRIAV25|BIGAM|BETRA|COGFM|CONAT)\.?$/i;
       // Elimina todos los sufijos de unidad previos para evitar duplicarlos al editar o cambiar la unidad.
       while (patronApoyo.test(base)) {
         base = base.replace(patronApoyo, "").trim();
       }
       base = base.replace(/[.]+$/, "");
       if (!base) return "";
-      if (!unidad) return base;
+      if (!unidad || unidad === "CONAT") return base;   // CONAT: sin "en apoyo"
       var unidadesFemeninas = ["DAVAA","BRIAV32","BRIAV25"];
       var articulo = unidadesFemeninas.indexOf(unidad) !== -1 ? "a la " : "al ";
       return base + " en apoyo " + articulo + unidad;
@@ -1553,6 +1550,12 @@
       if (m === 0) d.setHours(d.getHours() + 1);
       return pad(d.getHours() % 24) + ":" + pad(m);
     }
+    /** "200 lbs" → "200 lbs"; "150 kg" o "150" → "150 kg". Respeta la unidad que se escribió. */
+    function formatearCargaConUnidad(carga) {
+      var txt = String(carga || "").toLowerCase();
+      var unidad = /\b(lb|lbs|libra|libras)\b/.test(txt) ? "lbs" : "kg";
+      return formatearCargaKg(carga) + " " + unidad;
+    }
     function formatearCargaKg(carga) {
       var txt = String(carga || "").trim();
       var num = txt.match(/\d+(?:[.,]\d+)?/);
@@ -1588,7 +1591,7 @@
         txt += descripcion + "\n";
         txt += "Tarea: " + (m.tarea || "PENDIENTE") + "\n";
         txt += "Pax: " + paxStr + "\n";
-        txt += "Carga: " + formatearCargaKg(m.carga) + " kg\n\n";
+        txt += "Carga: " + formatearCargaConUnidad(m.carga) + "\n\n";
       }
 
       txt += "*TOTAL VUELOS A REALIZAR: " + (n < 10 ? "0" + n : String(n)) + "*\n\n";
@@ -1901,9 +1904,9 @@
       var card = document.getElementById("cardFormulario");
       if (card) card.className = "card " + (modo === "dia" ? "card-accent-purple" : "card-accent-info");
       var lblCarga = document.getElementById("lblCarga");
-      if (lblCarga) lblCarga.innerText = modo === "dia" ? "6. Carga transportada (kg)" : "6. Carga transportada";
+      if (lblCarga) lblCarga.innerText = modo === "dia" ? "6. Carga transportada (kg o lbs)" : "6. Carga transportada";
       var carga = document.getElementById("simCarga");
-      if (carga) carga.placeholder = modo === "dia" ? "Ej: 150 (se envía como “150 kg”)" : "Ej: 150 kg repuestos, valijas, etc.";
+      if (carga) carga.placeholder = modo === "dia" ? "Ej: 150 kg o 300 lbs (sin unidad se envía en kg)" : "Ej: 150 kg repuestos, valijas, etc.";
 
       poblarSelectorSimulador();
       if (cambio) {
