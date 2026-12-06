@@ -378,7 +378,6 @@
                   <option value="BIGAM">BIGAM</option>
                   <option value="BETRA">BETRA</option>
                   <option value="COGFM">COGFM</option>
-                  <option value="CONAT">CONAT</option>
                 </select>
               </div>
               <div class="field" id="fTarea">
@@ -948,48 +947,48 @@
     var indiceMisionEnEdicion = -1;
     var textoOrdenEditadoManualmente = false;
     var catalogoAltosMandosS3 = [
-      "GR. Carlos Alberto Rincón Arango, Director General de Sanidad Militar [COGFM]",
+      "MG. Carlos Alberto Rincón Arango, Director General de Sanidad Militar [COGFM]",
       "GR. Carlos Enrique Carrasquilla Gómez, Jefe de Estado Mayor Conjunto de las Fuerzas Militares",
       "GR. Erik Rodríguez Aparicio, Comandante General de las Fuerzas Militares",
       "GR. José Bertulfo Soto Sánchez, Comandante del Ejército Nacional",
-      "MG. Federico Alberto Mejía Torres, Jefe del Departamento Conjunto de Planificación y Transformación",
-      "MG. Óscar Leonel Murillo Díaz, Director de la Escuela Superior de Guerra General Rafael Reyes Prieto",
-      "MG. Javier Hernando Africano López, Inspector General del Ejército Nacional",
-      "MG. Carlos Ernesto Marmolejo Cumbe, Subjefe de Estado Mayor de Operaciones Conjuntas",
-      "MG. Rodolfo Morales Franco, Segundo Comandante del Ejército Nacional",
+      "BG. Federico Alberto Mejía Torres, Jefe del Departamento Conjunto de Planificación y Transformación",
+      "BG. Óscar Leonel Murillo Díaz, Director de la Escuela Superior de Guerra General Rafael Reyes Prieto",
+      "BG. Javier Hernando Africano López, Inspector General del Ejército Nacional",
+      "BG. Carlos Ernesto Marmolejo Cumbe, Subjefe de Estado Mayor de Operaciones Conjuntas",
+      "BG. Rodolfo Morales Franco, Segundo Comandante del Ejército Nacional",
       "MG. Edilberto Cortés Moncada, Jefe de Estado Mayor Generador de Fuerza",
-      "MG. Carlos Alberto Padilla Cepeda, Jefe de Estado Mayor de Operaciones",
-      "MG. Gerardo Ortiz Ramírez, Comandante de la Octava División",
-      "MG. Yor William Cotua Muñoz, Comandante de la División de Aviación Asalto Aéreo",
-      "MG. Eduardo Alberto Arias Rojas, Comandante de la Séptima División",
-      "MG. José Benjamín Perdomo Álvarez, Comandante de la Primera División",
-      "MG. Luz Adriana Tabares Trujillo, Jefe de Estado Mayor de Planeación y Políticas",
-      "MG. Samuel Salinas Valencia, Comandante de la Tercera División",
-      "MG. Omar Yesid Moreno Sandoval, Comandante del Comando Conjunto de Operaciones Especiales [COGFM]",
-      "MG. Juan Oduber Rendón Pérez, Comandante de la Quinta División",
-      "MG. Mario Geovanni Contreras Guineme, Comandante de la Cuarta División",
-      "MG. César Augusto Martínez Páez, Comandante de la Segunda División",
-      "MG. Fransy Ayala Sánchez, Subjefe de Estado Mayor Jurídico Institucional [COGFM]",
-      "MG. Juan José Guzmán Ramírez, Comandante de la Sexta División",
-      "MG. Óscar del Cristo Díaz Montiel, Comandante del Comando de Educación y Doctrina",
-      "MG. Alirio Aponte Sepúlveda, Asesor Principal de Actividades de la Coalición en el Comando Sur de los Estados Unidos de América",
-      "MG. Milton César Escobar Gallego, Comandante de la Vigésima Tercera Brigada",
-      "MG. Martha Rocío David Bastidas, Comandante del Comando de Reclutamiento y Control de Reservas",
-      "MG. William Fernando Caicedo Benavidez, Comandante de la Décima Tercera Brigada",
-      "MG. Néstor Favian Nieto Rivera, Comandante de la Trigésima Brigada",
-      "MG. Rafael Hernando Jiménez Jiménez, Jefe del Departamento de Comunicaciones",
-      "MG. Carlos Eduardo Caycedo Bocanegra, Comandante de la Cuarta Brigada",
-      "MG. Sergio Armando Guzmán Jaimes, Comandante de la Fuerza de Tarea OMEGA",
-      "MG. Raúl Perilla Monroy, Comandante de la División de Fuerzas Especiales",
-      "MG. Diego Jaramillo Muñoz, Comandante de la Vigésima Novena Brigada",
-      "MG. Jorge Mario Aguirre Martínez, Comandante de la Décima Octava Brigada",
-      "MG. Édgar Rodríguez Pérez, Comandante del Comando de Personal",
-      "MG. Javier Humberto Cómbita Guzmán, Comandante del Comando de Ingenieros",
-      "MG. César Augusto Suárez Giraldo, Jefe del Departamento Conjunto de Inteligencia y Contrainteligencia",
-      "MG. Gabriel Andrés Majé Gómez, Comandante de la Tercera Brigada",
-      "MG. Alex Jefferson Mena Mena, Comandante del Comando Contra el Narcotráfico y Amenazas Transnacionales",
-      "MG. William Roberto Medina Díaz, Jefe de Estado Mayor de Inteligencia y Contrainteligencia",
-      "MG. Hair Ardila Robles, Agregado de Defensa de la Embajada de Colombia en la República Popular China",
+      "BG. Carlos Alberto Padilla Cepeda, Jefe de Estado Mayor de Operaciones",
+      "BG. Gerardo Ortiz Ramírez, Comandante de la Octava División",
+      "BG. Yor William Cotua Muñoz, Comandante de la División de Aviación Asalto Aéreo",
+      "BG. Eduardo Alberto Arias Rojas, Comandante de la Séptima División",
+      "BG. José Benjamín Perdomo Álvarez, Comandante de la Primera División",
+      "BG. Luz Adriana Tabares Trujillo, Jefe de Estado Mayor de Planeación y Políticas",
+      "BG. Samuel Salinas Valencia, Comandante de la Tercera División",
+      "BG. Omar Yesid Moreno Sandoval, Comandante del Comando Conjunto de Operaciones Especiales [COGFM]",
+      "BG. Juan Oduber Rendón Pérez, Comandante de la Quinta División",
+      "BG. Mario Geovanni Contreras Guineme, Comandante de la Cuarta División",
+      "BG. César Augusto Martínez Páez, Comandante de la Segunda División",
+      "BG. Fransy Ayala Sánchez, Subjefe de Estado Mayor Jurídico Institucional [COGFM]",
+      "BG. Juan José Guzmán Ramírez, Comandante de la Sexta División",
+      "BG. Óscar del Cristo Díaz Montiel, Comandante del Comando de Educación y Doctrina",
+      "BG. Alirio Aponte Sepúlveda, Asesor Principal de Actividades de la Coalición en el Comando Sur de los Estados Unidos de América",
+      "BG. Milton César Escobar Gallego, Comandante de la Vigésima Tercera Brigada",
+      "BG. Martha Rocío David Bastidas, Comandante del Comando de Reclutamiento y Control de Reservas",
+      "BG. William Fernando Caicedo Benavidez, Comandante de la Décima Tercera Brigada",
+      "BG. Néstor Favian Nieto Rivera, Comandante de la Trigésima Brigada",
+      "BG. Rafael Hernando Jiménez Jiménez, Jefe del Departamento de Comunicaciones",
+      "BG. Carlos Eduardo Caycedo Bocanegra, Comandante de la Cuarta Brigada",
+      "BG. Sergio Armando Guzmán Jaimes, Comandante de la Fuerza de Tarea OMEGA",
+      "BG. Raúl Perilla Monroy, Comandante de la División de Fuerzas Especiales",
+      "BG. Diego Jaramillo Muñoz, Comandante de la Vigésima Novena Brigada",
+      "BG. Jorge Mario Aguirre Martínez, Comandante de la Décima Octava Brigada",
+      "BG. Édgar Rodríguez Pérez, Comandante del Comando de Personal",
+      "BG. Javier Humberto Cómbita Guzmán, Comandante del Comando de Ingenieros",
+      "BG. César Augusto Suárez Giraldo, Jefe del Departamento Conjunto de Inteligencia y Contrainteligencia",
+      "BG. Gabriel Andrés Majé Gómez, Comandante de la Tercera Brigada",
+      "BG. Alex Jefferson Mena Mena, Comandante del Comando Contra el Narcotráfico y Amenazas Transnacionales",
+      "BG. William Roberto Medina Díaz, Jefe de Estado Mayor de Inteligencia y Contrainteligencia",
+      "BG. Hair Ardila Robles, Agregado de Defensa de la Embajada de Colombia en la República Popular China",
       "CR. Jorge Adrián Guerra Rivas, Jefe de la Jefatura de Estado Mayor de Inteligencia",
       "CR. Juan Fernando Carmona Cardona, Comandante del Comando de Ingenieros",
       "CR. Carlos Andrés Rodríguez Martínez, Jefe de Estado Mayor División de Aviación Asalto Aéreo",
@@ -1010,16 +1009,20 @@
     var ALTAS_MANDO_MUJERES = ["Luz Adriana Tabares Trujillo", "Martha Rocío David Bastidas", "Fransy Ayala Sánchez"];
     function tratamientoAltoMando(persona) {
       var mujer = ALTAS_MANDO_MUJERES.some(function(n) { return persona.indexOf(n) !== -1; });
-      return (mujer ? "Transporte de la señora " : "Transporte del señor ") + persona;
+      return (mujer ? "Realizará transporte de la señora " : "Realizará transporte del señor ") + persona;
     }
+    var GENERALES_S3 = catalogoAltosMandosS3.map(tratamientoAltoMando);
+    function tripulantes(prefijo) { return ["01 P", "01 PAM", "01 TV"].map(function(t) { return prefijo + t; }); }
+    var CONAT_S3 = "Realizará transporte de personal del Estado Mayor del CONAT";
     var catalogoObservacionesS3 = {
-      "MTM-C2": ["Transporte de autoridades militares"].concat(catalogoAltosMandosS3.map(tratamientoAltoMando), ["Transporte de señores Generales del Estado Mayor","Transporte de personal en cumplimiento de requerimientos del Comando","Transporte de personal y material"]),
-      "MA-OCI-SA": ["Transporte de personal y material","Transporte de personal","Transporte de material","Transporte de personal y material, relevo de tripulaciones"],
-      "MA-OCI": ["Transporte de personal y material (Sistema C-UAS)","Transporte de personal (Transporte de féretros)","Movimiento de aeronave por término de requerimiento"].concat(catalogoAltosMandosS3.map(tratamientoAltoMando), ["Transporte de personal y material","Transporte de personal"]),
-      "MA-OCI-E": ["Entrenamiento recurrente","Entrenamiento continuado","Entrenamiento continuado 01 P. (Lanzamiento de paracaidistas - Línea Estática)","Entrenamiento de misión","Evaluación de pericia","Entrenamiento de repaso","Recobro de autonomía"],
-      "R-RA": ["Vuelo de reconocimiento de área"],
-      "MA-OCI-M": ["Vuelo de prueba limitado","Vuelo de prueba","Vuelo de comprobación"],
-      "MA-OCI-I": ["vuelo de calificación 01 P"]
+      "MTM-C2": [CONAT_S3, "Realizará transporte de autoridades militares"].concat(GENERALES_S3, ["Realizará transporte de señores Generales del Estado Mayor", "Realizará transporte de personal en cumplimiento de requerimientos del Comando", "Realizará transporte de personal y material"]),
+      "MA-OCI-SA": ["Realizará transporte de personal y material", "Realizará transporte de personal", "Realizará transporte de material", "Realizará transporte de personal y material, relevo de tripulaciones"],
+      "MA-OCI": ["Realizará movimiento de aeronave por término de requerimiento", CONAT_S3, "Realizará transporte de personal y material (Sistema C-UAS)", "Realizará transporte de féretros"].concat(GENERALES_S3, ["Realizará transporte de personal y material", "Realizará transporte de personal"]),
+      "MA-OCI-E": [].concat(tripulantes("Realizará entrenamiento PAPNIP para "), tripulantes("Realizará entrenamiento continuado para "), tripulantes("Realizará evaluación de pericia para "),
+        ["Realizará entrenamiento recurrente", "Realizará entrenamiento continuado 01 P (Lanzamiento de paracaidistas - Línea Estática)", "Realizará entrenamiento de misión", "Realizará entrenamiento de repaso", "Realizará recobro de autonomía"]),
+      "R-RA": ["Realizará vuelo de reconocimiento de área"],
+      "MA-OCI-M": ["Realizará vuelo de prueba por término de fase", "Realizará vuelo de prueba limitado", "Realizará vuelo de prueba", "Realizará vuelo de comprobación"],
+      "MA-OCI-I": tripulantes("Realizará calificación inicial ")
     };
     function normalizarTextoBusquedaS3(texto) {
       return (texto || "").toString().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
@@ -1027,19 +1030,24 @@
     function obtenerCandidatasObservacionS3(entrada, tarea) {
       var base = catalogoObservacionesS3[tarea] || [];
       var reglas = [
-        {claves:["prueba","pruebas","vuelo de prueba","limitado"], texto:"Vuelo de prueba limitado"},
-        {claves:["reconocimiento","reconocer","reco","area","vuelo de area"], texto:"Vuelo de reconocimiento de área"},
-        {claves:["material","carga","repuestos","equipo","equipos"], texto:"Transporte de personal y material"},
-        {claves:["personal","pasajero","pasajeros","pax"], texto:"Transporte de personal"},
-        {claves:["feretro","feretros","transporte de feretros"], texto:"Transporte de personal (Transporte de féretros)"},
-        {claves:["paracaidista","paracaidistas","linea estatica","estatica","lanzamiento de paracaidistas","01 p"], texto:"Entrenamiento continuado 01 P. (Lanzamiento de paracaidistas - Línea Estática)"},
-        {claves:["cuas","c uas","sistema cuas"], texto:"Transporte de personal y material (Sistema C-UAS)"},
-        {claves:["entrenamiento","entrena","recurrente"], texto:"Entrenamiento recurrente"},
-        {claves:["continuado","continuada"], texto:"Entrenamiento continuado"},
-        {claves:["evaluacion","pericia"], texto:"Evaluación de pericia"},
-        {claves:["repaso"], texto:"Entrenamiento de repaso"},
-        {claves:["autonomia"], texto:"Recobro de autonomía"},
-        {claves:["comprobacion"], texto:"Vuelo de comprobación"}
+        {claves:["papnip"], textos:tripulantes("Realizará entrenamiento PAPNIP para ")},
+        {claves:["continuado","continuada"], textos:tripulantes("Realizará entrenamiento continuado para ")},
+        {claves:["evaluacion","pericia"], textos:tripulantes("Realizará evaluación de pericia para ")},
+        {claves:["calificacion","inicial"], textos:tripulantes("Realizará calificación inicial ")},
+        {claves:["conat","estado mayor"], texto:CONAT_S3},
+        {claves:["fase"], texto:"Realizará vuelo de prueba por término de fase"},
+        {claves:["prueba","pruebas","vuelo de prueba","limitado"], texto:"Realizará vuelo de prueba limitado"},
+        {claves:["movimiento","requerimiento","termino"], texto:"Realizará movimiento de aeronave por término de requerimiento"},
+        {claves:["reconocimiento","reconocer","reco","area","vuelo de area"], texto:"Realizará vuelo de reconocimiento de área"},
+        {claves:["material","carga","repuestos","equipo","equipos"], texto:"Realizará transporte de personal y material"},
+        {claves:["personal","pasajero","pasajeros","pax"], texto:"Realizará transporte de personal"},
+        {claves:["feretro","feretros","transporte de feretros"], texto:"Realizará transporte de féretros"},
+        {claves:["paracaidista","paracaidistas","linea estatica","estatica","lanzamiento de paracaidistas"], texto:"Realizará entrenamiento continuado 01 P (Lanzamiento de paracaidistas - Línea Estática)"},
+        {claves:["cuas","c uas","sistema cuas"], texto:"Realizará transporte de personal y material (Sistema C-UAS)"},
+        {claves:["entrenamiento","entrena","recurrente"], texto:"Realizará entrenamiento recurrente"},
+        {claves:["repaso"], texto:"Realizará entrenamiento de repaso"},
+        {claves:["autonomia"], texto:"Realizará recobro de autonomía"},
+        {claves:["comprobacion"], texto:"Realizará vuelo de comprobación"}
       ];
       var q = normalizarTextoBusquedaS3(entrada);
       var resultados = [];
@@ -1050,7 +1058,7 @@
           var k = normalizarTextoBusquedaS3(clave);
           return k.indexOf(q) !== -1 || q.indexOf(k) !== -1;
         });
-        if (coincide) agregar(regla.texto);
+        if (coincide) (regla.textos || [regla.texto]).forEach(agregar);
       });
       base.forEach(function(texto) {
         var n = normalizarTextoBusquedaS3(texto);
@@ -1059,7 +1067,7 @@
       // También permite buscar autoridades por apellido, nombre o grado.
       catalogoAltosMandosS3.forEach(function(persona) {
         if (normalizarTextoBusquedaS3(persona).indexOf(q) !== -1 && (tarea === "MTM-C2" || tarea === "MA-OCI")) {
-          agregar("Transporte del señor " + persona);
+          agregar(tratamientoAltoMando(persona));
         }
       });
       return resultados.slice(0, 10);
@@ -1095,17 +1103,22 @@
     }
     function normalizarObservacionConUnidad(texto, unidad) {
       var base = (texto || "").trim();
-      var patronApoyo = /\s+en apoyo\s+(?:a\s+la|al|a)\s+(COEJC|SECEJ|SEJEC|JEMOP|CEIGE|DAVAA|BRIAV32|BRIAV25|BIGAM|BETRA|COGFM|CONAT)\.?$/i;
+      var patronApoyo = /\s+en apoyo\s+(?:a\s+la|al|a)\s+(COEJC|SECEJ|SEJEC|JEMOP|CEIGE|DAVAA|BRIAV32|BRIAV25|BIGAM|BETRA|COGFM)\.?$/i;
       // Elimina todos los sufijos de unidad previos para evitar duplicarlos al editar o cambiar la unidad.
       while (patronApoyo.test(base)) {
         base = base.replace(patronApoyo, "").trim();
       }
       base = base.replace(/[.]+$/, "");
       if (!base) return "";
-      if (!unidad || unidad === "CONAT") return base;   // CONAT: sin "en apoyo"
+      if (!unidad || /\bCONAT\b/i.test(base)) return base;   // CONAT (depende de DAVAA): sin "en apoyo"
       var unidadesFemeninas = ["DAVAA","BRIAV32","BRIAV25"];
       var articulo = unidadesFemeninas.indexOf(unidad) !== -1 ? "a la " : "al ";
       return base + " en apoyo " + articulo + unidad;
+    }
+    /** Para los mensajes: sin "Realizará" al inicio (el mensaje lo pone) y con minúscula inicial */
+    function observacionParaMensaje(texto, unidad) {
+      var t = normalizarObservacionConUnidad(texto, unidad).replace(/^realizar[aá]\s+/i, "");
+      return /^[A-ZÁÉÍÓÚ][a-záéíóúñ]/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t;
     }
     function completarUnidadObservacion() {
       var campo = document.getElementById("simObsMision");
@@ -1583,7 +1596,7 @@
         var paxNum = parseInt(m.pax) || 0;
         var paxStr = paxNum < 10 ? "0" + paxNum : String(paxNum);
         var modeloSigla = m.siglaMilitar || obtenerSiglaMilitar(m) || m.modelo;
-        var descripcion = normalizarObservacionConUnidad(m.obs || "Transporte de personal y material", m.unidad);
+        var descripcion = "Realizará " + observacionParaMensaje(m.obs || "Transporte de personal y material", m.unidad);
 
         txt += "✅Unidad: " + (m.unidad || "PENDIENTE") + "\n";
         txt += m.matricula.replace("-", " ") + " " + modeloSigla + " *" + m.etd + "*\n";
@@ -1684,7 +1697,7 @@
         var modeloSigla = m.siglaMilitar || obtenerSiglaMilitar(m) || m.modelo;
         txt += matLimpia + " " + modeloSigla + " *" + m.etd + "*\n";
         txt += "Ruta: " + rutaFormateada + ".\n";
-        txt += "Realizará " + normalizarObservacionConUnidad(obsStr, m.unidad) + ".\n";
+        txt += "Realizará " + observacionParaMensaje(obsStr, m.unidad) + ".\n";
         txt += "Tarea: " + (m.tarea || "PENDIENTE") + "\n";
         txt += "Pax: " + paxStr + "\n";
         txt += "Carga: " + cargaStr + "\n\n";
