@@ -577,9 +577,9 @@
             tierra ? 0 : (typeof f.alt === "number" ? f.alt : null), typeof f.gspeed === "number" ? f.gspeed : null, typeof f.track === "number" ? f.track : null,
             tierra ? 1 : 0, ts, "F", f.fr24_id || null, limpioFR(f.orig_iata || f.orig_icao), limpioFR(f.dest_iata || f.dest_icao)];
         });
-        dibujarTrafico(); pintarCapas();
+        dibujarTrafico(); pintarCapas(); mostrarEstadoFR24();
       })
-      .catch(function (e) { trafico.error = e.message; aviso(e.message, "warn"); pintarCapas(); });
+      .catch(function (e) { trafico.error = e.message; pintarCapas(); mostrarEstadoFR24(); });
   }
   /** Las que ya salen como flota (amarillo) o sin identificar (verde) no se repiten en el tráfico */
   function yaMostrada(t) {
@@ -1576,7 +1576,23 @@
   // ---------------------------------------------------------------
   // Render general
   // ---------------------------------------------------------------
+  /** Aviso grande sobre el mapa cuando Flightradar24 no entrega datos (sin créditos, token, límite) */
+  function mostrarEstadoFR24() {
+    var app = $("rtApp"); if (!app) return;
+    var el = $("rtAvisoFR24");
+    var err = fr24.error || trafico.error || "";
+    if (!err) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement("div"); el.id = "rtAvisoFR24"; app.appendChild(el); }
+    el.style.cssText = "position:absolute;left:12px;right:12px;top:70px;z-index:1200;background:#b42318;color:#fff;border-radius:12px;padding:10px 12px;font-size:13.5px;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,.4);";
+    var porQue = /créditos/i.test(err) ? "Se acabaron los créditos del plan de Flightradar24. Recárgalos o espera la renovación del plan."
+      : /token/i.test(err) ? "Flightradar24 rechazó el token. Revísalo en el botón FR24."
+      : /límite/i.test(err) ? "Demasiadas consultas por minuto; se reintenta solo."
+      : "Se reintenta automáticamente.";
+    el.innerHTML = "⚠️ " + esc(err) + "<div style='font-weight:500;font-size:12.5px;margin-top:3px;'>No están llegando aviones. " + porQue + "</div>";
+  }
+
   function render() {
+    mostrarEstadoFR24();
     if (!iniciado) return;
     var lista = situacion();
     pintarCabecera(lista);
