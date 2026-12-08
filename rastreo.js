@@ -35,7 +35,7 @@
   var mapa = null, capaDeptos = null, capaAeros = null, capaVuelos = null, capaMil = null, capaRastro = null, capaTrafico = null, deptos = null;
   // Todo el tráfico (civiles y demás) de adsb.fi/OpenSky, que el proceso de GitHub deja en Firebase
   var FIREBASE_TRAFICO = "https://baav1-d1225-default-rtdb.firebaseio.com/radar_trafico.json";
-  var trafico = { ms: 0, ac: [], leido: 0 }, traficoAbierto = null;
+  var trafico = { ms: 0, ac: [], leido: 0 }, traficoAbierto = null, redibujandoTrf = false;
   var iniciado = false, visible = false, timerRender = null, timerSondeo = null, timerMov = null;
   var panel = "aeronaves", seleccion = null, ultimoSondeo = 0, errorServidor = "";
   // ADS-B en vivo (ya filtrado y enriquecido por N.filtrarADSB)
@@ -275,7 +275,7 @@
     capaMil = L.layerGroup();
     if (cfg.verMil !== false) capaMil.addTo(mapa);
     capaVuelos = L.layerGroup().addTo(mapa);
-    mapa.on("click", function () { if (seleccion) { seleccion = null; pintarFicha(); render(); } $("rtResultados").className = "rt-resultados"; });
+    mapa.on("click", function () { traficoAbierto = null; if (seleccion) { seleccion = null; pintarFicha(); render(); } $("rtResultados").className = "rt-resultados"; });
     mapa.on("dragstart", function () { if (seguir) { seguir = false; pintarFicha(); } });
   }
 
@@ -360,6 +360,7 @@
 
   function seleccionar(mat) {
     seleccion = mat; verMas = false;
+    if (traficoAbierto || milAbierto) { traficoAbierto = null; milAbierto = null; if (mapa) mapa.closePopup(); if (capaRastro) capaRastro.clearLayers(); dibujarTrafico(); }
     var cj = $("rtCajon"); if (cj) cj.className = "rt-cajon";
     render(); pintarFicha();
     if (panel === "aeronaves") pintarPanel();
@@ -616,11 +617,13 @@
   function traficoVisible() { return (trafico.ac || []).filter(function (t) { return Date.now() - t[10] < 7 * 60000 && !yaMostrada(t) && pasaFiltro(t); }); }
   function dibujarTrafico() {
     if (!capaTrafico) return;
-    capaTrafico.clearLayers();
+    redibujandoTrf = true; capaTrafico.clearLayers(); redibujandoTrf = false;
     if (!mapa || !mapa.hasLayer(capaTrafico)) return;
     var conEtiqueta = mapa.getZoom() >= 9 || !!String((cfg.filtroTrafico || {}).texto || "").trim();
     traficoVisible().forEach(function (t) {
-      var pm = extrapolar(t[4], t[5], t[9] ? 0 : t[7], t[8], t[10]), abierto = traficoAbierto === t[0];
+      // Clave propia de cada avión: muchos de FR24 llegan sin hex (null) y antes TODOS quedaban "abiertos"
+      var clave = t[12] || t[0] || (t[4] + "," + t[5]);
+      var pm = extrapolar(t[4], t[5], t[9] ? 0 : t[7], t[8], t[10]), abierto = !!traficoAbierto && traficoAbierto === clave;
       var nombre = t[1] || t[2] || t[3] || t[0] || "N/A";
       var mk = L.marker([pm.lat, pm.lon], { icon: iconoTrafico(t, abierto), zIndexOffset: abierto ? 2500 : 0 })
         .bindPopup('<div style="font-weight:800;font-size:14px;">' + esc(nombre) + (t[3] ? ' <span style="opacity:.7;font-weight:600;">' + esc(t[3]) + '</span>' : '') + '</div>' +
@@ -628,10 +631,10 @@
           (t[9] ? 'En tierra' : 'Altitud: <b>' + (t[6] != null ? t[6].toLocaleString("es-CO") + ' ft' : '—') + '</b> · Velocidad: <b>' + (t[7] != null ? t[7] + ' kt' : '—') + '</b>') + '</div>' +
           (t[13] || t[14] ? '<div style="font-size:12px;">Ruta: <b>' + esc(t[13] || "?") + ' → ' + esc(t[14] || "?") + '</b></div>' : '') +
           '<div style="font-size:10.5px;opacity:.7;margin-top:4px;">Hex ' + esc(t[0] || "oculto") + ' · ' + (t[11] === "F" ? "Flightradar24" : t[11] === "A" ? "adsb.fi" : "OpenSky Network") + ' · hace ' + Math.max(0, Math.round((Date.now() - t[10]) / 60000)) + ' min</div>' +
-          (t[12] ? '<button type="button" data-asignar="' + esc(t[12]) + '" data-tipo="' + esc(t[3] || "") + '" style="margin-top:6px;width:100%;min-height:34px;border-radius:8px;border:1px solid #ffd43b;background:#ffd43b;color:#111;font-weight:800;cursor:pointer;">✈️ Es de la BAAV1: asignar matrícula</button>' : ''), { maxWidth: 260 })
+          (t[12] ? '<button type="button" data-asignar="' + esc(t[12]) + '" data-tipo="' + esc(t[3] || "") + '" style="margin-top:6px;width:100%;min-height:34px;border-radius:8px;border:1px solid #ffd43b;background:#ffd43b;color:#111;font-weight:800;cursor:pointer;">✈️ Es de la BAAV1: asignar matrícula</button>' : ''), { maxWidth: 260, autoPan: !abierto })   // al reabrir en cada redibujo no mueve el mapa
         .on("click", function (e) { L.DomEvent.stopPropagation(e); })
-        .on("popupopen", function () { traficoAbierto = t[0]; })
-        .on("popupclose", function () { if (traficoAbierto === t[0]) traficoAbierto = null; })
+        .on("popupopen", function () { traficoAbierto = clave; })
+        .on("popupclose", function () { if (!redibujandoTrf && traficoAbierto === clave) traficoAbierto = null; })
         .addTo(capaTrafico);
       if (conEtiqueta) mk.bindTooltip(nombre, { permanent: true, direction: "right", offset: [8, 0], className: "rt-etq trf" });
       if (abierto) mk.openPopup();
