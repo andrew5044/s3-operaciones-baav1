@@ -5,11 +5,10 @@ name: Radar ADS-B (Flightradar24 + adsb.fi + OpenSky → Firebase)
 # Cada ejecución corre ~5 h 40 min: consulta cada 11 min sin cuenta de OpenSky,
 # o cada 90 s si se agregan los secretos OPENSKY_CLIENT_ID y OPENSKY_CLIENT_SECRET;
 # el horario vuelve a lanzarla para que no haya cortes.
-# DESACTIVADO el 6-dic-2026 por decisión del usuario: todo sale de Flightradar24 desde la app.
-# Para volver a usar OpenSky/adsb.fi/adsb.lol: restaurar el horario y poner SOLO_FR24 = false en rastreo.js.
+# Reactivado el 8-dic-2026: FR24 se cae y oculta la flota; OpenSky + adsb.fi + adsb.lol la complementan.
 on:
-  # schedule:
-  #   - cron: "7,37 * * * *"
+  schedule:
+    - cron: "7,37 * * * *"
   workflow_dispatch: {}
 
 concurrency:
