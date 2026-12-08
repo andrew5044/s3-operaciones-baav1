@@ -184,6 +184,15 @@ async function consultarAdsbFi() {
   return { ok: true, aeronaves, descartadas, total: lista.length };
 }
 
+// adsb.lol: otra red de receptores (8-dic-2026). Militares (/v2/mil) + la flota se busca en sus zonas.
+async function consultarAdsbLolMil() {
+  await dormir(600);
+  const r = await fetch("https://api.adsb.lol/v2/mil", { headers: { "User-Agent": "s3-baav1-radar", "Accept": "application/json" } });
+  if (!r.ok) { log("adsb.lol /mil respondió", r.status); return []; }
+  const j = await r.json();
+  return (j.ac || j.aircraft || []).filter(x => typeof x.lat === "number" && enColombia(x.lat, x.lon));
+}
+
 async function consultarAdsbFiMil() {
   await dormir(1100);   // límite público de adsb.fi: 1 consulta por segundo
   const r = await fetch(URL_ADSBFI_MIL, { headers: { "User-Agent": "s3-baav1-radar", "Accept": "application/json" } });
@@ -251,16 +260,19 @@ async function ciclo(ultimos) {
   const fr = await consultarFR24(ahora).catch(e => { log("Flightradar24 error:", e.message); return { ok: false, error: e.message }; });
   if (!fr.omitido) fr24Estado = fr.inactivo ? null : { ok: fr.ok, flota: fr.ok ? fr.aeronaves.length : 0, sinIdentificar: fr.anonimos || 0, enColombia: fr.enColombia || 0, total: fr.total || 0, muestra: !!fr.muestra, error: fr.error || null, consultadoMs: ahora };
   // Cada fuente por separado: si una falla o llega a su límite, la otra sigue alimentando el radar
-  const [os, fi, mil, zonaAc] = await Promise.all([
+  const [os, fi, mil, zonaAc, milLol] = await Promise.all([
     ahora < osSiguiente ? Promise.resolve({ ok: false, omitido: true }) : consultarOpenSky().catch(e => { log("OpenSky error:", e.message); return { ok: false, esperaExtra: 30000 }; }),
     consultarAdsbFi().catch(e => { log("adsb.fi error:", e.message); return { ok: false }; }),
     consultarAdsbFiMil().catch(e => { log("adsb.fi /mil error:", e.message); return []; }),
-    consultarTraficoZona().catch(e => { log("adsb.fi zona error:", e.message); return []; })
+    consultarTraficoZona().catch(e => { log("adsb.fi zona error:", e.message); return []; }),
+    consultarAdsbLolMil().catch(e => { log("adsb.lol /mil error:", e.message); return []; })
   ]);
+  // La flota también se busca en lo que ven adsb.fi/adsb.lol por zonas y en /mil de adsb.lol (por código o por indicativo EJC)
+  const otras = N.filtrarADSB([].concat(zonaAc, milLol), "adsb.lol / adsb.fi").aeronaves;
   if (!os.omitido) osSiguiente = ahora + INTERVALO_S * 1000 + (os.ok ? 0 : (os.esperaExtra || 0));
   if (os.ok) osUltimo = os;
   // Otros militares: adsb.fi /mil + vectores de OpenSky con indicativo de la Fuerza Pública
-  [].concat(mil.map(x => militarDe(x, "adsb.fi", ahora)), (os.ok ? os.estados : []).map(x => militarDe(x, "OpenSky Network", ahora)), fr.ok ? fr.sinMatricula : [])
+  [].concat(mil.map(x => militarDe(x, "adsb.fi", ahora)), milLol.map(x => militarDe(x, "adsb.lol", ahora)), (os.ok ? os.estados : []).map(x => militarDe(x, "OpenSky Network", ahora)), fr.ok ? fr.sinMatricula : [])
     .filter(Boolean)
     .forEach(m => { const k = m.hex || m.id; if (!militares[k] || m.vistoMs >= militares[k].vistoMs) militares[k] = m; });
   Object.keys(militares).forEach(h => { if (ahora - militares[h].vistoMs > MIL_VIGENTE_MS) delete militares[h]; });
@@ -270,10 +282,10 @@ async function ciclo(ultimos) {
   Object.keys(trafico).forEach(h => { if (ahora - trafico[h][10] > TRAFICO_VIGENTE_MS || militares[h]) delete trafico[h]; });
   const wt = await fetch(FIREBASE + "/radar_trafico.json", { method: "PUT", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ms: ahora, campos: "hex,indicativo,matricula,tipo,lat,lon,altFt,velKt,rumbo,tierra,vistoMs,fuente", ac: Object.values(trafico) }) }).catch(e => ({ status: e.message }));
-  if (!os.ok && !fi.ok && !fr.ok) return { esperaExtra: 30000 };
+  if (!os.ok && !fi.ok && !fr.ok && !otras.length) return { esperaExtra: 30000 };
 
   // Une las fuentes: por matrícula gana la posición más reciente
-  const vistas = [].concat(fr.ok ? fr.aeronaves : [], fi.ok ? fi.aeronaves : [], os.ok ? os.aeronaves : []);
+  const vistas = [].concat(fr.ok ? fr.aeronaves : [], fi.ok ? fi.aeronaves : [], os.ok ? os.aeronaves : [], otras);
   const recientes = {};
   vistas.forEach(a => {
     const k = a.matricula.replace(/\W/g, "");
@@ -289,7 +301,7 @@ async function ciclo(ultimos) {
   Object.keys(ultimos).forEach(k => { if (!ultimos[k].vistoMs || ahora - ultimos[k].vistoMs > MAX_EDAD_MS) delete ultimos[k]; });
   const vivos = Object.values(ultimos).filter(u => ahora - u.vistoMs <= VIVO_MS);
   const osV = os.ok ? os : (osUltimo && ahora - osSiguiente < 0 ? osUltimo : null);   // último dato de OpenSky mientras no toca consultar
-  const fuentes = [fr24Estado && fr24Estado.ok && !fr24Estado.muestra ? "Flightradar24" : null, fi.ok ? "adsb.fi" : null, osV ? "OpenSky Network" : null].filter(Boolean);
+  const fuentes = [fr24Estado && fr24Estado.ok && !fr24Estado.muestra ? "Flightradar24" : null, fi.ok ? "adsb.fi" : null, (zonaAc.length || milLol.length) ? "adsb.lol" : null, osV ? "OpenSky Network" : null].filter(Boolean);
   const datos = {
     fuente: fuentes.join(" + "),
     consultadoMs: ahora,

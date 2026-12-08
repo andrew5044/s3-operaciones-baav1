@@ -42,7 +42,7 @@
   var adsb = { aeronaves: [], ultimos: {}, descartadas: 0, totalRegion: 0, fuente: null, consultado: 0, error: "", fallos: [] };
   var ADSB_VIGENCIA_S = 900;        // visto en los últimos 15 min = en vivo (amarillo)
   var ULTIMA_POSICION_H = 2;        // después, gris con la última posición; más de 2 h no se muestra
-  var SOLO_FR24 = true;   // 6-dic-2026: por decisión del usuario, TODO sale de Flightradar24 (flota, militares y tráfico)
+  var SOLO_FR24 = false;  // 8-dic-2026: FR24 + OpenSky/adsb.fi/adsb.lol (GitHub Actions → Firebase); si FR24 se cae, siguen las otras
   var FIREBASE_ADSB = "https://baav1-d1225-default-rtdb.firebaseio.com/radar_adsb.json";  // lo llena GitHub Actions (OpenSky)
   var timerADSB = null;
   var AMARILLO = "#ffd43b", NARANJA = "#ff8a00";
@@ -552,8 +552,17 @@
   // Todo el tráfico desde Flightradar24, solo para la zona que se ve en el mapa (como la app de FR24):
   // así cada consulta trae menos aeronaves y gasta menos créditos. Al mover el mapa se vuelve a pedir.
   var TRAFICO_CADA_MS = 60000, TRAFICO_MIN_MS = 15000;
+  /** Respaldo: tráfico de OpenSky/adsb.fi/adsb.lol que deja el proceso de GitHub en Firebase */
+  function cargarTraficoRespaldo(motivo) {
+    return fetch(FIREBASE_TRAFICO + "?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        if (j && Array.isArray(j.ac)) { trafico.ms = j.ms || Date.now(); trafico.ac = j.ac; trafico.respaldo = true; }
+        trafico.error = motivo || ""; dibujarTrafico(); pintarCapas(); mostrarEstadoFR24();
+      }).catch(function () { trafico.error = motivo || ""; mostrarEstadoFR24(); });
+  }
   function cargarTrafico(forzar) {
-    if (!mapa || !mapa.hasLayer(capaTrafico) || !tokenFR24()) return Promise.resolve(null);
+    if (!mapa || !mapa.hasLayer(capaTrafico)) return Promise.resolve(null);
+    if (!tokenFR24()) { if (Date.now() - trafico.leido < TRAFICO_MIN_MS) return Promise.resolve(null); trafico.leido = Date.now(); return cargarTraficoRespaldo(""); }
     if (Date.now() - trafico.leido < (forzar ? TRAFICO_MIN_MS : TRAFICO_CADA_MS)) return Promise.resolve(null);
     trafico.leido = Date.now();
     var v = mapa.getBounds();
@@ -570,7 +579,7 @@
       })
       .then(function (j) {
         var ahora = Date.now();
-        trafico.ms = ahora; trafico.error = "";
+        trafico.ms = ahora; trafico.error = ""; trafico.respaldo = false;
         trafico.ac = (j.data || []).filter(function (f) { return typeof f.lat === "number" && typeof f.lon === "number"; }).map(function (f) {
           var ts = f.timestamp ? Date.parse(f.timestamp) : ahora, tierra = (f.alt === 0 || f.alt == null) && (Number(f.gspeed) || 0) < 50;
           return [limpioFR(f.hex) ? String(f.hex).toUpperCase() : null, limpioFR(f.callsign), limpioFR(f.reg), limpioFR(f.type), f.lat, f.lon,
@@ -579,7 +588,7 @@
         });
         dibujarTrafico(); pintarCapas(); mostrarEstadoFR24();
       })
-      .catch(function (e) { trafico.error = e.message; pintarCapas(); mostrarEstadoFR24(); });
+      .catch(function (e) { return cargarTraficoRespaldo(e.message); });
   }
   /** Las que ya salen como flota (amarillo) o sin identificar (verde) no se repiten en el tráfico */
   function yaMostrada(t) {
@@ -918,7 +927,7 @@
       '<hr><button data-t="deptos" class="' + (mapa && mapa.hasLayer(capaDeptos) ? "on" : "") + '">Límites de departamentos</button>' +
       '<button data-t="aeros" class="' + (mapa && mapa.hasLayer(capaAeros) ? "on" : "") + '">Aeródromos</button>' +
       '<button data-t="mil" class="' + (mapa && mapa.hasLayer(capaMil) ? "on" : "") + '">Otros militares (' + ((adsb.militares || []).length) + ')</button>' +
-      '<hr><button data-t="trafico" class="' + (mapa && mapa.hasLayer(capaTrafico) ? "on" : "") + '">Todo el tráfico FR24' + (trafico.error ? ' ⚠' : '') + ' (' + (mapa && mapa.hasLayer(capaTrafico) ? traficoVisible().length + (traficoVisible().length !== traficoTotal() ? " de " + traficoTotal() : "") : "apagado") + ')</button>' +
+      '<hr><button data-t="trafico" class="' + (mapa && mapa.hasLayer(capaTrafico) ? "on" : "") + '">Todo el tráfico ' + (trafico.respaldo ? 'OpenSky/adsb' : 'FR24') + (trafico.error ? ' ⚠' : '') + ' (' + (mapa && mapa.hasLayer(capaTrafico) ? traficoVisible().length + (traficoVisible().length !== traficoTotal() ? " de " + traficoTotal() : "") : "apagado") + ')</button>' +
       '<input id="rtFiltroTrf" class="inp" style="margin:6px 0;width:100%;font-size:16px;" placeholder="Filtrar: matrícula, indicativo o tipo (ej. AVA, HK, C208)" value="' + esc((cfg.filtroTrafico || {}).texto || "") + '">' +
       '<button data-t="tierra" class="' + ((cfg.filtroTrafico || {}).ocultarTierra ? "on" : "") + '">Ocultar los que están en tierra</button>';
     c.onclick = function (e) {
@@ -1583,12 +1592,14 @@
     var err = fr24.error || trafico.error || "";
     if (!err) { if (el) el.remove(); return; }
     if (!el) { el = document.createElement("div"); el.id = "rtAvisoFR24"; app.appendChild(el); }
-    el.style.cssText = "position:absolute;left:12px;right:12px;top:70px;z-index:1200;background:#b42318;color:#fff;border-radius:12px;padding:10px 12px;font-size:13.5px;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,.4);";
+    var conRespaldo = !SOLO_FR24 && ((adsb.aeronaves || []).length || trafico.respaldo || adsb.consultado);
+    el.style.cssText = "position:absolute;left:12px;right:12px;top:70px;z-index:1200;background:" + (conRespaldo ? "#b54708" : "#b42318") + ";color:#fff;border-radius:12px;padding:10px 12px;font-size:13.5px;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,.4);";
     var porQue = /créditos/i.test(err) ? "Se acabaron los créditos del plan de Flightradar24. Recárgalos o espera la renovación del plan."
       : /token/i.test(err) ? "Flightradar24 rechazó el token. Revísalo en el botón FR24."
       : /límite/i.test(err) ? "Demasiadas consultas por minuto; se reintenta solo."
       : "Se reintenta automáticamente.";
-    el.innerHTML = "⚠️ " + esc(err) + "<div style='font-weight:500;font-size:12.5px;margin-top:3px;'>No están llegando aviones. " + porQue + "</div>";
+    el.innerHTML = "⚠️ " + esc(err) + "<div style='font-weight:500;font-size:12.5px;margin-top:3px;'>" +
+      (conRespaldo ? "Mientras tanto el radar sigue con OpenSky, adsb.fi y adsb.lol. " : "No están llegando aviones. ") + porQue + "</div>";
   }
 
   function render() {
