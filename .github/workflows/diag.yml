@@ -4,23 +4,8 @@ jobs:
   d:
     runs-on: ubuntu-latest
     steps:
-      - name: Buscar EJC 1146 (0AC74A) en las redes libres
-        run: |
-          python3 - <<'P'
-          import json, urllib.request, time
-          def get(u):
-            try:
-              r=urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'s3-baav1-radar'}),timeout=20); return json.load(r)
-            except Exception as e: return {'error':str(e)}
-          for n,u in [('adsb.fi hex','https://opendata.adsb.fi/api/v2/hex/0ac74a'),('adsb.lol hex','https://api.adsb.lol/v2/hex/0ac74a'),
-                      ('adsb.lol callsign','https://api.adsb.lol/v2/callsign/EJC1146'),('adsb.fi callsign','https://opendata.adsb.fi/api/v2/callsign/EJC1146')]:
-            j=get(u); ac=j.get('ac') if isinstance(j,dict) else None
-            print(n, j.get('error') if 'error' in j else [(a.get('hex'),(a.get('flight') or '').strip(),a.get('lat'),a.get('lon'),a.get('alt_baro'),a.get('seen')) for a in (ac or [])])
-            time.sleep(1.2)
-          j=get('https://opensky-network.org/api/states/all?icao24=0ac74a'); print('opensky icao24', j.get('error') or j.get('states'))
-          j=get('https://opensky-network.org/api/states/all?lamin=-4.5&lomin=-80&lamax=13.5&lomax=-66.5')
-          st=j.get('states') or []
-          print('opensky Colombia', len(st), 'EJC:', [(s[0],s[1].strip(),s[6],s[5],s[7],s[8]) for s in st if (s[1] or '').startswith('EJC') or s[0].startswith('0ac')][:20])
-          j=get('https://api.adsb.lol/v2/mil'); print('adsb.lol mil Colombia', [((a.get('flight') or '').strip(),a.get('hex'),a.get('lat'),a.get('lon')) for a in j.get('ac',[]) if isinstance(a.get('lat'),(int,float)) and -5<a['lat']<14 and -82<a['lon']<-66])
-          j=get('https://opendata.adsb.fi/api/v2/mil'); print('adsb.fi mil Colombia', [((a.get('flight') or '').strip(),a.get('hex'),a.get('lat'),a.get('lon')) for a in j.get('ac',[]) if isinstance(a.get('lat'),(int,float)) and -5<a['lat']<14 and -82<a['lon']<-66])
-          P
+      - run: |
+          curl -s "https://baav1-d1225-default-rtdb.firebaseio.com/radar_adsb.json" | python3 -c "
+          import json,sys,time;d=json.load(sys.stdin);n=time.time()*1000
+          print('FIREBASE actualizado',d.get('actualizado'),'fuente',d.get('fuente'))
+          print('FIREBASE vivas',[(a['matricula'],a.get('hex'),round((n-a.get('vistoMs',0))/60000,1)) for a in d.get('aeronaves',[])])"
