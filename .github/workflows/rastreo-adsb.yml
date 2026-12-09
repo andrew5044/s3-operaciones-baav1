@@ -4,7 +4,7 @@ name: Radar ADS-B (Flightradar24 + adsb.fi + OpenSky → Firebase)
 # búsqueda por los ICAO24 de la flota) y OpenSky Network.
 # Cada ejecución corre ~5 h 40 min: consulta cada 11 min sin cuenta de OpenSky,
 # o cada 90 s si se agregan los secretos OPENSKY_CLIENT_ID y OPENSKY_CLIENT_SECRET;
-# el horario vuelve a lanzarla para que no haya cortes.
+# al terminar se relanza sola; el horario queda de respaldo por si algo falla.
 # Reactivado el 8-dic-2026: FR24 se cae y oculta la flota; OpenSky + adsb.fi + adsb.lol la complementan.
 on:
   schedule:
@@ -17,6 +17,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: write   # para relanzarse a sí mismo al terminar (el horario de GitHub a veces no se dispara)
 
 jobs:
   radar:
@@ -33,3 +34,8 @@ jobs:
           OPENSKY_CLIENT_SECRET: ${{ secrets.OPENSKY_CLIENT_SECRET }}
           FR24_API_TOKEN: ${{ secrets.FR24_API_TOKEN }}
         run: node rastreo/opensky-a-firebase.js
+      - name: Relanzar el siguiente turno (sin cortes)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run rastreo-adsb.yml --ref main -R "$GITHUB_REPOSITORY"
