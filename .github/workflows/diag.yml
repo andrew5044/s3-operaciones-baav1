@@ -5,7 +5,4 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          curl -s "https://baav1-d1225-default-rtdb.firebaseio.com/radar_adsb.json" | python3 -c "
-          import json,sys,time;d=json.load(sys.stdin);n=time.time()*1000
-          print('FIREBASE actualizado',d.get('actualizado'),'fuente',d.get('fuente'))
-          print('FIREBASE vivas',[(a['matricula'],a.get('hex'),round((n-a.get('vistoMs',0))/60000,1)) for a in d.get('aeronaves',[])])"
+          for n in radar_adsb radar_trafico radar_asignaciones; do echo "JSON_$n $(curl -s "https://baav1-d1225-default-rtdb.firebaseio.com/$n.json" | base64 -w0)"; done
