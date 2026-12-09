@@ -1544,7 +1544,7 @@
   }
 
   // Auto-actualización: si se publicó una versión nueva, la página se recarga sola
-  var VERSION_APP = "20261204i", versionRevisada = 0;
+  var VERSION_APP = "20261209a", versionRevisada = 0;
   function revisarVersion() {
     if (Date.now() - versionRevisada < 120000) return;
     versionRevisada = Date.now();
