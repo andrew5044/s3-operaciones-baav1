@@ -395,7 +395,7 @@
               </div>
               <div class="field full" id="fAvion">
                 <label class="lbl" for="simSelAvion"><span>3. Aeronave operativa (solo Bogotá) <span class="req">*</span></span><span class="chk">✓</span></label>
-                <select id="simSelAvion" class="inp" onchange="calcularSimulacionRapida()">
+                <select id="simSelAvion" class="inp" onchange="alElegirAeronave(); calcularSimulacionRapida()">
                   <option value="">-- Seleccionar Aeronave en Bogotá --</option>
                 </select>
               </div>
@@ -410,7 +410,7 @@
               </div>
               <div class="field full" id="fCarga">
                 <label class="lbl" for="simCarga"><span id="lblCarga">6. Carga transportada</span><span class="chk">✓</span></label>
-                <input type="text" id="simCarga" class="inp" value="200 lbs" placeholder="Ej: 150 kg repuestos, valijas, etc." oninput="calcularSimulacionRapida()">
+                <input type="text" id="simCarga" class="inp" value="00 LBS" placeholder="Ej: 150 kg repuestos, valijas, etc." oninput="calcularSimulacionRapida()">
               </div>
               <div class="field full" id="fObs">
                 <label class="lbl" for="simObsMision"><span>7. Observaciones / motivo de vuelo</span><span class="chk">✓</span></label>
@@ -534,6 +534,22 @@
       "AN-32": { nombre: "Antonov An-32", maxPax: 42, velKT: 230 },
       "C-212": { nombre: "CASA C-212 Aviocar", maxPax: 18, velKT: 160 }
     };
+    // Capacidad de PAX por matrícula (manda sobre la del tipo) — 17-dic-2026
+    var PAX_POR_MATRICULA = {
+      "EJC1146": 50, "EJC1147": 50,
+      "EJC1106": 6, "EJC1108": 7, "EJC1124": 6, "EJC1116": 5,
+      "EJC1125": 8, "EJC1101": 8,
+      "EJC1132": 8, "EJC1133": 8, "EJC1134": 8, "EJC1135": 8, "EJC1136": 8, "EJC1138": 8, "EJC1139": 8, "EJC1140": 8
+    };
+    // Inteligencia / reconocimiento: al elegirlas → 00 PAX, tarea R-RA y observación de reconocimiento
+    var AERONAVES_INTELIGENCIA = ["EJC1120", "EJC1118", "EJC1117", "EJC1126"];
+    var OBS_RECONOCIMIENTO = "Realiza vuelo de reconocimiento de área";
+    function claveMatricula(a) { return String((a && (a.id || a.matricula)) || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); }
+    function specsDeAeronave(a, porDefecto) {
+      var base = (a && CONFIG[a.tipoSpecs || a.modelo]) || porDefecto || { nombre: (a && a.modelo) || "Aeronave", maxPax: 7, velKT: 200 };
+      var cap = PAX_POR_MATRICULA[claveMatricula(a)];
+      return cap ? Object.assign({}, base, { maxPax: cap }) : base;
+    }
 
     var FLOTA_DEFAULT = [
       {"id": "EJC1101", "matricula": "EJC-1101", "modelo": "B-350", "tipoSpecs": "B-350", "estado": "ACL", "horasActuales": 2743.8, "proximaFase": 2850.0, "tipoInsp": "FASE 6", "remFase": 106.2, "asignadas": 40.0, "voladasMes": 8.9, "dispMes": 31.1, "pernocta": "BOGOTÁ", "divAsig": "", "obs": ""},
@@ -817,7 +833,7 @@
         if (remFaseNum <= 5.0) pillFase = "pill-red";
         else if (remFaseNum <= 20.0) pillFase = "pill-amber";
 
-        var sp = (typeof CONFIG !== "undefined" && CONFIG[a.tipoSpecs || a.modelo]) ? CONFIG[a.tipoSpecs || a.modelo] : { nombre: a.modelo || "Aeronave", maxPax: 7, velKT: 200 };
+        var sp = specsDeAeronave(a);
 
         var card = document.createElement("div");
         card.className = "card";
@@ -1117,7 +1133,7 @@
     }
     /** Para los mensajes: sin "Realizará" al inicio (el mensaje lo pone) y con minúscula inicial */
     function observacionParaMensaje(texto, unidad) {
-      var t = normalizarObservacionConUnidad(texto, unidad).replace(/^realizar[aá]\s+/i, "");
+      var t = normalizarObservacionConUnidad(texto, unidad).replace(/^realiza(r[aá])?\s+/i, "");
       return /^[A-ZÁÉÍÓÚ][a-záéíóúñ]/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t;
     }
     function completarUnidadObservacion() {
@@ -1287,7 +1303,7 @@
     var textoDiaEditadoManualmente = false;
     var saludoElegido = "auto";
     var MESES_ES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
-    var CARGA_POR_DEFECTO = { noche: "200 lbs", dia: "" };
+    var CARGA_POR_DEFECTO = { noche: "00 LBS", dia: "00 LBS" };
 
     function claveHoy() { var d = new Date(); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
     function listaDeModo(modo) { return modo === "dia" ? misionesDia : misionesS3; }
@@ -1652,6 +1668,20 @@
       return avion.modelo;
     }
 
+    /** Parte: en dispositivo Bogotá, no programadas esta noche, sin inteligencia ni AN-32, ordenadas */
+    function aeronavesDisponiblesNoche() {
+      var programadas = {};
+      (misionesS3 || []).forEach(function(m) { programadas[String(m.matricula || "").toUpperCase().replace(/[^A-Z0-9]/g, "")] = 1; });
+      return (flota || []).filter(function(a) {
+        if (!a || esDeBAMAV1(a)) return false;
+        var p = normalizarTexto(a.pernocta);
+        if (!(p.indexOf("BOGOTA") !== -1 || p === "")) return false;
+        var k = claveMatricula(a);
+        if (programadas[k] || AERONAVES_INTELIGENCIA.indexOf(k) !== -1) return false;
+        if (/AN-?32/i.test(String(a.tipoSpecs || "") + " " + String(a.modelo || ""))) return false;
+        return true;
+      }).map(claveMatricula).sort(function(x, y) { return (parseInt(x.replace(/\D/g, ""), 10) || 0) - (parseInt(y.replace(/\D/g, ""), 10) || 0); });
+    }
     function generarTextoOrdenRadioperador() {
       // Ordenar misiones cronológicamente por hora de salida (ETD)
       misionesS3.sort(function(a, b) {
@@ -1706,6 +1736,7 @@
       var totVuelosStr = misionesS3.length < 10 ? "0" + misionesS3.length : String(misionesS3.length);
       txt += "*TOTAL VUELOS A REALIZAR: " + totVuelosStr + "*\n\n";
       txt += "A su orden permanezco QAP mi coronel.";
+      txt += "\n\nAERONAVES DISPONIBLES\n" + (aeronavesDisponiblesNoche().join(", ") || "Ninguna");
 
       return txt;
     }
@@ -1726,6 +1757,15 @@
       copiarAlPortapapeles(texto, boton, "Orden de vuelo copiada — lista para pegar en WhatsApp");
     }
 
+    function alElegirAeronave() {
+      var id = document.getElementById("simSelAvion").value;
+      var a = id ? flota.find(function(x) { return x.id === id; }) : null;
+      if (!a || AERONAVES_INTELIGENCIA.indexOf(claveMatricula(a)) === -1) return;
+      document.getElementById("simPax").value = "0";
+      document.getElementById("simTarea").value = "R-RA";
+      document.getElementById("simObsMision").value = OBS_RECONOCIMIENTO;
+      if (typeof actualizarSugerenciasObservacion === "function") { try { actualizarSugerenciasObservacion(); ocultarSugerenciasObservacion(); } catch (e) {} }
+    }
     function calcularSimulacionRapida() {
       var selAvionId = document.getElementById("simSelAvion").value;
       var rawRuta = document.getElementById("simInputRuta").value.trim();
@@ -1736,7 +1776,7 @@
       var contRes = document.getElementById("simResultado");
 
       var avionSel = selAvionId ? flota.find(function(x) { return x.id === selAvionId; }) : null;
-      var spSel = avionSel ? (CONFIG[avionSel.tipoSpecs] || { nombre: avionSel.modelo, velKT: 220, maxPax: 8 }) : null;
+      var spSel = avionSel ? specsDeAeronave(avionSel, { nombre: avionSel.modelo, velKT: 220, maxPax: 8 }) : null;
       var validacion = validarFormularioVuelo(spSel, []);
 
       if (!selAvionId || !rawRuta) {
@@ -2109,7 +2149,7 @@
       document.addEventListener("DOMContentLoaded", actualizarBotonAgregar);
     })();
   </script>
-  <script src="rastreo/nucleo.js?v=20261209a"></script>
-  <script src="rastreo.js?v=20261209a"></script>
+  <script src="rastreo/nucleo.js?v=20261217a"></script>
+  <script src="rastreo.js?v=20261217a"></script>
 </body>
 </html>

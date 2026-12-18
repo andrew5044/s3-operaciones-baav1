@@ -40,8 +40,10 @@
   var panel = "aeronaves", seleccion = null, ultimoSondeo = 0, errorServidor = "";
   // ADS-B en vivo (ya filtrado y enriquecido por N.filtrarADSB)
   var adsb = { aeronaves: [], ultimos: {}, descartadas: 0, totalRegion: 0, fuente: null, consultado: 0, error: "", fallos: [] };
-  var ADSB_VIGENCIA_S = 900;        // visto en los últimos 15 min = en vivo (amarillo)
-  var ULTIMA_POSICION_H = 2;        // después, gris con la última posición; más de 2 h no se muestra
+  // 17-dic-2026: sin aviones "fantasma". Lo que no se actualiza en 2 min o ya aterrizó sale del mapa.
+  var TTL_RADAR_MS = 120000;
+  var ADSB_VIGENCIA_S = TTL_RADAR_MS / 1000;
+  var ULTIMA_POSICION_H = 0;        // ya no se muestran últimas posiciones viejas (gris)
   var SOLO_FR24 = false;  // 8-dic-2026: FR24 + OpenSky/adsb.fi/adsb.lol (GitHub Actions → Firebase); si FR24 se cae, siguen las otras
   var FIREBASE_ADSB = "https://baav1-d1225-default-rtdb.firebaseio.com/radar_adsb.json";  // lo llena GitHub Actions (OpenSky)
   var timerADSB = null;
@@ -282,13 +284,33 @@
   // ---------------------------------------------------------------
   // Cálculo de la situación de cada aeronave
   // ---------------------------------------------------------------
+  /** ¿Aterrizó? on_ground, o altitud ≤ 0 con velocidad mínima */
+  function aterrizo(x) {
+    if (!x) return true;
+    if (x.enTierra === true) return true;
+    var alt = typeof x.altitudFt === "number" ? x.altitudFt : null, vel = typeof x.velocidadKt === "number" ? x.velocidadKt : null;
+    return alt !== null && alt <= 0 && (vel === null || vel < 50);
+  }
+  function msDeContacto(x, consultado) {
+    return x.vistoMs || ((consultado || Date.now()) - (Number(x.segundosDesdeContacto) || 0) * 1000);
+  }
+  /** Limpieza estricta: fuera del estado activo todo lo que aterrizó o lleva más de 2 min sin actualizar */
+  function purgarFantasmas() {
+    var ahoraMs = Date.now();
+    adsb.aeronaves = (adsb.aeronaves || []).filter(function (x) { return x && ahoraMs - msDeContacto(x, adsb.consultado) <= TTL_RADAR_MS && !aterrizo(x); });
+    adsb.militares = (adsb.militares || []).filter(function (x) { return x && ahoraMs - msDeContacto(x, adsb.consultado) <= TTL_RADAR_MS && !aterrizo(x); });
+    adsb.ultimos = {};
+    trafico.ac = (trafico.ac || []).filter(function (t) {
+      return t && ahoraMs - (t[10] || 0) <= TTL_RADAR_MS && !t[9] && !(typeof t[6] === "number" && t[6] <= 0 && (t[7] == null || t[7] < 50));
+    });
+  }
   /** Posición ADS-B extrapolada (rumbo y velocidad desde el último contacto) para que se mueva suave */
   function adsbVigente(a) {
     var x = null;
     for (var i = 0; i < adsb.aeronaves.length; i++) if (adsb.aeronaves[i].matricula === a.matricula) { x = adsb.aeronaves[i]; break; }
     if (!x || x.lat === null || x.lon === null) return null;
     var edad = x.vistoMs ? (Date.now() - x.vistoMs) / 1000 : (Date.now() - adsb.consultado) / 1000 + (x.segundosDesdeContacto || 0);
-    if (edad > ADSB_VIGENCIA_S) return null;
+    if (edad > ADSB_VIGENCIA_S || aterrizo(x)) return null;
     var lat = x.lat, lon = x.lon;
     if (!x.enTierra && x.velocidadKt && x.rumbo !== null && edad < 240) {   // se mueve suave entre consultas
       var nm = x.velocidadKt * edad / 3600, ang = x.rumbo * Math.PI / 180;
@@ -312,7 +334,7 @@
     if (!u || typeof u.lat !== "number" || typeof u.lon !== "number" || !u.vistoMs) return null;
     if (!N.esRegistroAutorizado(u)) return null;
     var edadH = (Date.now() - u.vistoMs) / 3600000;
-    if (edadH > ULTIMA_POSICION_H) return null;
+    if (!ULTIMA_POSICION_H || edadH > ULTIMA_POSICION_H) return null;
     return { dato: u, lat: u.lat, lon: u.lon, edadMin: Math.round(edadH * 60) };
   }
 
@@ -444,7 +466,7 @@
     [].concat(base.militares, base.aeronaves || []).forEach(function (y) { var i = y && fr24IdDe(y); if (i) ids[i] = 1; });
     (trafico.ac || []).forEach(function (t) {
       var id = t[12], asig = id && asignaciones[id];
-      if (!asig || ids[id] || Date.now() - (asig.ms || 0) > 24 * 3600000 || Date.now() - t[10] > 7 * 60000) return;
+      if (!asig || ids[id] || Date.now() - (asig.ms || 0) > 24 * 3600000 || Date.now() - t[10] > TTL_RADAR_MS) return;
       base.militares.push({ id: "FR24-" + id, hex: null, callsign: t[1], matricula: null, tipo: t[3], lat: t[4], lon: t[5], enTierra: !!t[9],
         altitudFt: t[6], velocidadKt: t[7], rumbo: t[8], squawk: null, vistoMs: t[10], fuente: "Flightradar24", motivo: "asignada a mano (tráfico FR24)" });
     });
@@ -613,10 +635,11 @@
       '<path fill="' + (abierto ? "#ff5a36" : t[9] ? "#9aa3ad" : "#e9eef4") + '" stroke="#0b0f14" stroke-width=".9" d="M12 1.5c.8 0 1.4 1 1.4 2.4v5.3l7.6 4.4v2.1l-7.6-2.3v4.9l2.3 1.7v1.6L12 20.6l-3.7 1v-1.6l2.3-1.7v-4.9l-7.6 2.3v-2.1l7.6-4.4V3.9c0-1.4.6-2.4 1.4-2.4z"/></svg>';
     return L.divIcon({ html: svg, className: "", iconSize: [tam, tam], iconAnchor: [tam / 2, tam / 2], popupAnchor: [0, -8] });
   }
-  function traficoTotal() { return (trafico.ac || []).filter(function (t) { return Date.now() - t[10] < 7 * 60000 && !yaMostrada(t); }).length; }
-  function traficoVisible() { return (trafico.ac || []).filter(function (t) { return Date.now() - t[10] < 7 * 60000 && !yaMostrada(t) && pasaFiltro(t); }); }
+  function traficoTotal() { return (trafico.ac || []).filter(function (t) { return Date.now() - t[10] <= TTL_RADAR_MS && !t[9] && !yaMostrada(t); }).length; }
+  function traficoVisible() { return (trafico.ac || []).filter(function (t) { return Date.now() - t[10] <= TTL_RADAR_MS && !t[9] && !yaMostrada(t) && pasaFiltro(t); }); }
   function dibujarTrafico() {
     if (!capaTrafico) return;
+    purgarFantasmas();
     redibujandoTrf = true; capaTrafico.clearLayers(); redibujandoTrf = false;
     if (!mapa || !mapa.hasLayer(capaTrafico)) return;
     var conEtiqueta = mapa.getZoom() >= 9 || !!String((cfg.filtroTrafico || {}).texto || "").trim();
@@ -643,6 +666,7 @@
 
   var milAbierto = null, redibujandoMil = false;   // ventana abierta: se conserva entre redibujos
   function dibujarMilitares() {
+    purgarFantasmas();
     if (!capaMil) return;
     redibujandoMil = true; capaMil.clearLayers(); redibujandoMil = false;
     var porTipo = {};
@@ -1533,7 +1557,7 @@
           if (i === -1) base.aeronaves.push(x);
         });
       }
-      adsb = base;
+      adsb = base; purgarFantasmas();
       base.aeronaves.forEach(function (x) {
         var t = x.vistoMs || (base.consultado - (x.segundosDesdeContacto || 0) * 1000);
         anotarRastro(x.matricula, x.lat, x.lon, x.enTierra ? 0 : x.altitudFt, t);
@@ -1544,7 +1568,7 @@
   }
 
   // Auto-actualización: si se publicó una versión nueva, la página se recarga sola
-  var VERSION_APP = "20261209a", versionRevisada = 0;
+  var VERSION_APP = "20261217a", versionRevisada = 0;
   function revisarVersion() {
     if (Date.now() - versionRevisada < 120000) return;
     versionRevisada = Date.now();
@@ -1606,6 +1630,10 @@
   }
 
   function render() {
+    var nT = (trafico.ac || []).length, nM = (adsb.militares || []).length;
+    purgarFantasmas();
+    if (iniciado && (trafico.ac || []).length !== nT) dibujarTrafico();
+    if (iniciado && (adsb.militares || []).length !== nM && typeof dibujarMilitares === "function") dibujarMilitares();
     mostrarEstadoFR24();
     if (!iniciado) return;
     var lista = situacion();
