@@ -25,6 +25,16 @@
   var SRI_CSS = "sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=";
   var BASES = ["SKBO", "SKAP", "SKTQ", "SKLR", "SKTI", "SKPQ", "SKME", "SKMD", "SKCL", "SKUC", "SKVV", "SKSJ", "SKLT", "SKGB", "SKBG", "SKCC", "SKPS", "SKNV", "SKFL", "SKBQ"];
   var ATRASO_ALERTA_MIN = 15;
+  // Posición calculada con mensajes ("≈") solo mientras es creíble: ETA vencida >10 min, sin destino >60 min
+  // o reporte de hace >8 h → sale del mapa (queda en la lista como "Sin reporte de aterrizaje").
+  var ESTIMADO_MAX_ATRASO_MIN = 10, ESTIMADO_SIN_DESTINO_MIN = 60, ESTIMADO_MAX_EDAD_H = 8;
+  function estimadoVencido(v, p) {
+    if (!p) return true;
+    var edadH = (Date.now() - (Date.parse((v && (v.actualizado || (v.ancla && v.ancla.t))) || "") || 0)) / 3600000;
+    if (edadH > ESTIMADO_MAX_EDAD_H) return true;
+    if (p.sinDestino) return (p.minutosDesdeAncla || 0) > ESTIMADO_SIN_DESTINO_MIN;
+    return (p.atrasadoMin || 0) > ESTIMADO_MAX_ATRASO_MIN;
+  }
 
   // ---------------------------------------------------------------
   // Estado
@@ -359,6 +369,7 @@
         var ultV = adsbUltimo(a);
         if (ultV && ultV.dato.vistoMs > (Date.parse(v.actualizado || "") || 0)) { lista.push({ a: a, v: v, ultimo: ultV, clase: "ultimo", depto: departamento(ultV.lat, ultV.lon) }); return; }
         var p = N.posicionEstimada(v, t);
+        if (p && estimadoVencido(v, p)) { lista.push({ a: a, v: v, p: p, clase: "vencido", depto: null }); return; }
         var clase = !p ? "sinpos" : (p.atrasadoMin > ATRASO_ALERTA_MIN * 2 ? "alerta" : (p.atrasadoMin > ATRASO_ALERTA_MIN ? "atraso" : "vuelo"));
         lista.push({ a: a, v: v, p: p, clase: clase, depto: p ? departamento(p.lat, p.lon) : null });
       } else if (v.estado === "EN_TIERRA") {
@@ -392,12 +403,9 @@
   function posicionDe(s) {
     if (s.vivo) return { lat: s.vivo.lat, lon: s.vivo.lon, rumbo: s.vivo.dato.rumbo, estimada: false, tierra: s.vivo.dato.enTierra };
     if (s.ultimo) return { lat: s.ultimo.lat, lon: s.ultimo.lon, rumbo: s.ultimo.dato.rumbo, estimada: false, tierra: s.ultimo.dato.enTierra, viejo: true };
+    if (s.clase === "vencido") return null;
     if (s.v && s.v.estado === "EN_VUELO" && s.p) return { lat: s.p.lat, lon: s.p.lon, rumbo: s.p.rumbo, estimada: true, tierra: false };
-    if (s.v && s.v.estado === "EN_TIERRA" && s.v.ubicacion && N.AERODROMOS[s.v.ubicacion]) {
-      var ap = N.AERODROMOS[s.v.ubicacion];
-      return { lat: ap.lat, lon: ap.lon, rumbo: 0, estimada: true, tierra: true, aero: s.v.ubicacion };
-    }
-    return null;
+    return null;   // en tierra por mensajes: fuera del mapa, sigue en la lista
   }
 
   // ---------------------------------------------------------------
@@ -901,7 +909,21 @@
       setTimeout(function () { if (mapa) mapa.invalidateSize(); }, 60);
     };
     $("rtBtnFR24").onclick = function () {
-      var actual = tokenFR24();
+      if (fr24Encendido()) {
+        if (!window.confirm("Flightradar24 está encendido (gasta créditos). Se apaga solo a las " + hhmm(cfg.fr24Hasta) + ".\n\n¿Apagarlo ahora?")) return;
+        cfg = Object.assign({}, cfg, { fr24Hasta: 0 }); guardar(LS_CFG, cfg); fr24 = { ms: 0, datos: null, error: "" }; trafico.leido = 0;
+        pintarBotonFR24(); aviso("Flightradar24 apagado · el radar sigue con OpenSky, adsb.fi y adsb.lol (gratis)", "ok"); sondearADSB(); return;
+      }
+      if (!window.confirm("Flightradar24 gasta créditos de tu plan.\n\n¿Encenderlo por " + FR24_ENCENDIDO_MIN + " minutos? Después se apaga solo.")) return;
+      cfg = Object.assign({}, cfg, { fr24Hasta: Date.now() + FR24_ENCENDIDO_MIN * 60000 }); guardar(LS_CFG, cfg);
+      fr24 = { ms: 0, datos: null, error: "" }; trafico.leido = 0; pintarBotonFR24();
+      aviso("Probando Flightradar24…", "ok");
+      consultarFR24Nav(true).then(function (d) {
+        aviso("✈️ Flightradar24 encendido hasta las " + hhmm(cfg.fr24Hasta) + (d ? " · flota " + d.aeronaves.length : ""), "ok"); sondearADSB(); cargarTrafico(true);
+      }).catch(function (e) { aviso(e.message, "err"); }).then(pintarBotonFR24);
+    };
+    window.__cambiarTokenFR24 = function () {
+      var actual = tokenReal();
       var msg = actual
         ? "Flightradar24 " + (fr24.error ? "con error: " + fr24.error : fr24.datos ? "conectado · flota " + fr24.datos.aeronaves.length + " · sin identificar " + fr24.datos.militares.length : "conectado") +
           ".\n\nPega un token nuevo para usarlo en este dispositivo, o borra el texto y acepta para volver al token de la app."
@@ -956,13 +978,17 @@
       '<button data-t="mil" class="' + (mapa && mapa.hasLayer(capaMil) ? "on" : "") + '">Otros militares (' + ((adsb.militares || []).length) + ')</button>' +
       '<hr><button data-t="trafico" class="' + (mapa && mapa.hasLayer(capaTrafico) ? "on" : "") + '">Todo el tráfico ' + (trafico.respaldo ? 'OpenSky/adsb' : 'FR24') + (trafico.error ? ' ⚠' : '') + ' (' + (mapa && mapa.hasLayer(capaTrafico) ? traficoVisible().length + (traficoVisible().length !== traficoTotal() ? " de " + traficoTotal() : "") : "apagado") + ')</button>' +
       '<input id="rtFiltroTrf" class="inp" style="margin:6px 0;width:100%;font-size:16px;" placeholder="Filtrar: matrícula, indicativo o tipo (ej. AVA, HK, C208)" value="' + esc((cfg.filtroTrafico || {}).texto || "") + '">' +
-      '<button data-t="tierra" class="' + ((cfg.filtroTrafico || {}).ocultarTierra ? "on" : "") + '">Ocultar los que están en tierra</button>';
+      '<button data-t="tierra" class="' + ((cfg.filtroTrafico || {}).ocultarTierra ? "on" : "") + '">Ocultar los que están en tierra</button>' +
+      '<hr><button data-t="abrirfr24">🌐 Ver esta zona en Flightradar24 (gratis)</button>' +
+      '<button data-t="tokenfr24">🔑 Token de la API de Flightradar24</button>';
     c.onclick = function (e) {
       var b = e.target.closest("button"); if (!b || !mapa) return;
       if (b.getAttribute("data-b")) ponerBase(b.getAttribute("data-b"));
       if (b.getAttribute("data-t") === "deptos") { if (mapa.hasLayer(capaDeptos)) mapa.removeLayer(capaDeptos); else capaDeptos.addTo(mapa); cfg.verDeptos = mapa.hasLayer(capaDeptos); guardar(LS_CFG, cfg); }
       if (b.getAttribute("data-t") === "aeros") { if (mapa.hasLayer(capaAeros)) mapa.removeLayer(capaAeros); else capaAeros.addTo(mapa); }
       if (b.getAttribute("data-t") === "trafico") { if (mapa.hasLayer(capaTrafico)) mapa.removeLayer(capaTrafico); else { capaTrafico.addTo(mapa); trafico.leido = 0; cargarTrafico(true); } cfg.verTrafico = mapa.hasLayer(capaTrafico); guardar(LS_CFG, cfg); dibujarTrafico(); }
+      if (b.getAttribute("data-t") === "abrirfr24") { var cm = mapa.getCenter(); window.open("https://www.flightradar24.com/" + cm.lat.toFixed(2) + "," + cm.lng.toFixed(2) + "/" + Math.round(mapa.getZoom()), "_blank"); return; }
+      if (b.getAttribute("data-t") === "tokenfr24") { window.__cambiarTokenFR24(); return; }
       if (b.getAttribute("data-t") === "tierra") { cfg.filtroTrafico = Object.assign({}, cfg.filtroTrafico, { ocultarTierra: !(cfg.filtroTrafico || {}).ocultarTierra }); guardar(LS_CFG, cfg); dibujarTrafico(); }
       if (b.getAttribute("data-t") === "mil") { if (mapa.hasLayer(capaMil)) mapa.removeLayer(capaMil); else capaMil.addTo(mapa); cfg.verMil = mapa.hasLayer(capaMil); guardar(LS_CFG, cfg); }
       pintarCapas();
@@ -1024,7 +1050,7 @@
         '<span style="font-size:10px;color:var(--faint);">hace ' + s.vivo.edad + ' s</span></div>' + cuerpo + '</div>';
     }
     if (v.estado === "EN_VUELO") {
-      var etiqueta = s.clase === "alerta" ? '<span class="pill pill-red">🚨 Sin reporte</span>' : s.clase === "atraso" ? '<span class="pill pill-amber">⚠️ ETA vencida</span>' : '<span class="pill pill-green">● En vuelo</span>';
+      var etiqueta = s.clase === "vencido" ? '<span class="pill pill-gray">⏱️ Sin reporte de aterrizaje</span>' : s.clase === "alerta" ? '<span class="pill pill-red">🚨 Sin reporte</span>' : s.clase === "atraso" ? '<span class="pill pill-amber">⚠️ ETA vencida</span>' : '<span class="pill pill-green">● En vuelo</span>';
       cuerpo = '<div style="display:flex;justify-content:space-between;gap:6px;align-items:center;margin-top:5px;">' +
         '<div style="font-family:ui-monospace,Menlo,monospace;font-weight:900;font-size:12.5px;">' + esc(v.origen || "¿?") + ' ➔ ' + esc(v.destino || "¿?") + '</div>' + etiqueta + '</div>';
       if (p && p.fraccion !== null) {
@@ -1050,7 +1076,7 @@
     if (!cont) return;
     var lista = situacion();
     if (panel === "aeronaves") {
-      var orden = { alerta: 0, atraso: 1, adsb: 2, vuelo: 3, sinpos: 4, adsbTierra: 5, tierra: 6, ultimo: 7, sin: 8 };
+      var orden = { alerta: 0, atraso: 1, adsb: 2, vuelo: 3, sinpos: 4, adsbTierra: 5, tierra: 6, vencido: 7, ultimo: 8, sin: 9 };
       var conDatos = lista.filter(function (s) { return s.clase !== "sin"; }).sort(function (x, y) { return orden[x.clase] - orden[y.clase]; });
       var sinDatos = lista.filter(function (s) { return s.clase === "sin"; });
       cont.innerHTML = (conDatos.length ? conDatos.map(tarjeta).join("") :
@@ -1257,7 +1283,11 @@
   // en todos los dispositivos sin configurarlo. Es visible para cualquiera: si se abusa, revocarlo en
   // fr24api.flightradar24.com y cambiarlo aquí. El botón FR24 permite usar otro token por dispositivo.
   var FR24_TOKEN_APP = "01a23f26-abfc-736a-990d-bdd4e8567b2b|ZMIwHERt26upBqnEdNYYRjJlvC8endXWqJ41bzEd3362ff92";
-  function tokenFR24() { return cfg.fr24Token || FR24_TOKEN_APP; }
+  // 1-ene-2027: FR24 gasta créditos. Queda APAGADO por defecto; al encenderlo dura 30 min y se apaga solo.
+  var FR24_ENCENDIDO_MIN = 30;
+  function fr24Encendido() { return !!cfg.fr24Hasta && Date.now() < cfg.fr24Hasta; }
+  function tokenReal() { return cfg.fr24Token || FR24_TOKEN_APP; }
+  function tokenFR24() { return fr24Encendido() ? tokenReal() : ""; }
   var fr24 = { ms: 0, datos: null, error: "" };
   function limpioFR(v) { return N.esValorNulo(v) ? null : String(v).trim(); }
   function consultarFR24Nav(forzar) {
@@ -1517,7 +1547,7 @@
 
   function pintarBotonFR24() {
     var b = $("rtBtnFR24"); if (!b) return;
-    var c = !tokenFR24() ? ["#5f6b7a", "#fff", "Flightradar24: toca para conectar"] : fr24.error ? ["#e53935", "#fff", "Flightradar24: " + fr24.error] : ["#2e7d32", "#fff", "Flightradar24 conectado"];
+    var c = !fr24Encendido() ? ["#5f6b7a", "#fff", "Flightradar24 apagado (ahorra créditos): toca para encenderlo 30 min"] : fr24.error ? ["#e53935", "#fff", "Flightradar24: " + fr24.error] : ["#2e7d32", "#fff", "Flightradar24 conectado"];
     b.style.background = c[0]; b.style.color = c[1]; b.title = c[2];
   }
   function unirFR24(base, d) {
@@ -1568,7 +1598,7 @@
   }
 
   // Auto-actualización: si se publicó una versión nueva, la página se recarga sola
-  var VERSION_APP = "20261217a", versionRevisada = 0;
+  var VERSION_APP = "20270101a", versionRevisada = 0;
   function revisarVersion() {
     if (Date.now() - versionRevisada < 120000) return;
     versionRevisada = Date.now();
@@ -1630,6 +1660,7 @@
   }
 
   function render() {
+    if (cfg.fr24Hasta && !fr24Encendido()) { cfg = Object.assign({}, cfg, { fr24Hasta: 0 }); guardar(LS_CFG, cfg); fr24 = { ms: 0, datos: null, error: "" }; pintarBotonFR24(); }
     var nT = (trafico.ac || []).length, nM = (adsb.militares || []).length;
     purgarFantasmas();
     if (iniciado && (trafico.ac || []).length !== nT) dibujarTrafico();
